@@ -1,4 +1,11 @@
-﻿// AI-translator v3.6.52
+﻿// AI-translator v3.6.53
+// v3.6.53 PaddleOCR 升級：OCR 引擎可選 Windows 內建（預設）/PaddleOCR
+// （PP-OCRv5 mobile+ONNX Runtime 下載至 ocr/，同 Piper 作法）；Muse.Root
+// 等 WebView 程式框選 Ctrl+C 快速嘗試後直達截圖 OCR，跳過慢速失敗路徑。
+// v3.6.53 Muse 框選強化：Muse.Root 專屬 profile（Ctrl+C 分段輪詢
+// 250/450/700ms 三送、放開先截 OCR 圖、跳過無效 UIA 深搜/原生/
+// WM_COPY 直達 OCR、OCR 放大至高 140px/對比拉伸/反白反轉加強）；
+// 一般程式 UIA 間隔 80->40ms，失敗路徑總耗時壓縮，log 記 muse diag。
 // Windows 浮動視窗 + 剪貼簿監控：複製純文字即自動雙向翻譯，滑鼠旁 Hint 顯示，
 // 按 Esc 關閉 Hint 並把譯文放入剪貼簿（該次放入會被監控抑制，不會再次翻譯）。
 // 中文 -> 原稿翻譯（英文）+ 原稿內文 + 二次翻譯（英文再翻回中文）+ 日文翻譯；外語 -> 繁體中文。
@@ -175,9 +182,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("AI-translator")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
-[assembly: AssemblyVersion("3.6.52.0")]
-[assembly: AssemblyFileVersion("3.6.52.0")]
-[assembly: AssemblyInformationalVersion("3.6.52")]
+[assembly: AssemblyVersion("3.6.53.0")]
+[assembly: AssemblyFileVersion("3.6.53.0")]
+[assembly: AssemblyInformationalVersion("3.6.53")]
 
 namespace AITranslator
 {
@@ -381,6 +388,7 @@ namespace AITranslator
         public string PiperVoiceZh = "zh_CN-huayan-medium";
         public string PiperVoiceEn = "en_US-amy-medium";
         public string PiperVoiceJa = "ja_JP-hi_fi_captain-medium";
+        public string OcrEngine = "Windows";       // OCR 引擎：Windows（預設）/ PaddleOCR（v3.6.53，模型下載至 ocr/）
         public string Engine = "MyMemory";          // 翻譯引擎：MyMemory（預設免 key）/ Gemini / LibreTranslate
         public string LibreEndpoint = "https://libretranslate.com";
         public string LibreApiKeyEnc = "";
@@ -645,6 +653,7 @@ namespace AITranslator
             copy.PiperVoiceZh = PiperVoiceZh ?? "";
             copy.PiperVoiceEn = PiperVoiceEn ?? "";
             copy.PiperVoiceJa = PiperVoiceJa ?? "";
+            copy.OcrEngine = NormalizeOcrEngine(OcrEngine);
             copy.Engine = Engine;
             copy.LibreEndpoint = LibreEndpoint;
             copy.LibreApiKeyEnc = LibreApiKeyEnc;
@@ -657,6 +666,12 @@ namespace AITranslator
             return copy;
         }
 
+        public static string NormalizeOcrEngine(string engine)
+        {
+            return string.Equals((engine ?? "").Trim(), "PaddleOCR", StringComparison.OrdinalIgnoreCase)
+                ? "PaddleOCR" : "Windows";
+        }
+
         public static string NormalizeVoiceEngine(string engine)
         {
             return string.Equals((engine ?? "").Trim(), "Piper", StringComparison.OrdinalIgnoreCase)
@@ -666,6 +681,7 @@ namespace AITranslator
         private void Normalize()
         {
             VoiceEngine = NormalizeVoiceEngine(VoiceEngine);
+            OcrEngine = NormalizeOcrEngine(OcrEngine);
             if (string.IsNullOrWhiteSpace(PiperVoiceZh)) PiperVoiceZh = "zh_CN-huayan-medium";
             if (string.IsNullOrWhiteSpace(PiperVoiceEn)) PiperVoiceEn = "en_US-amy-medium";
             if (string.IsNullOrWhiteSpace(PiperVoiceJa)) PiperVoiceJa = "ja_JP-hi_fi_captain-medium";
@@ -766,6 +782,7 @@ namespace AITranslator
             value = GetString(loaded, "PiperVoiceZh"); if (value != null) PiperVoiceZh = value;
             value = GetString(loaded, "PiperVoiceEn"); if (value != null) PiperVoiceEn = value;
             value = GetString(loaded, "PiperVoiceJa"); if (value != null) PiperVoiceJa = value;
+            value = GetString(loaded, "OcrEngine"); if (value != null) OcrEngine = value;
         }
 
         private void LoadIni(string path)
@@ -820,6 +837,7 @@ namespace AITranslator
             if (TryIni(values, "Voice.PiperZh", "PiperVoiceZh", out text)) PiperVoiceZh = text;
             if (TryIni(values, "Voice.PiperEn", "PiperVoiceEn", out text)) PiperVoiceEn = text;
             if (TryIni(values, "Voice.PiperJa", "PiperVoiceJa", out text)) PiperVoiceJa = text;
+            if (TryIni(values, "Ocr.Engine", "OcrEngine", out text)) OcrEngine = text;
 
             if (TryIni(values, "Engine.Engine", "Engine", out text)) Engine = text;
             // Gemini Key：優先讀加密欄位；舊明文欄位讀到後自動加密遷移，
@@ -902,7 +920,7 @@ namespace AITranslator
             builder.AppendLine("; 注意：API Key 以 Windows DPAPI 加密保存在本檔（綁同一使用者與電腦，換電腦需重新填寫），仍請勿分享。");
             builder.AppendLine();
             builder.AppendLine("[Meta]");
-            builder.AppendLine("Version=3.6.52");
+            builder.AppendLine("Version=3.6.53");
             builder.AppendLine();
             builder.AppendLine("[General]");
             builder.AppendLine("AutoStart=" + AutoStart.ToString().ToLowerInvariant());
@@ -932,6 +950,10 @@ namespace AITranslator
             builder.AppendLine("PiperZh=" + EscapeIniValue(PiperVoiceZh));
             builder.AppendLine("PiperEn=" + EscapeIniValue(PiperVoiceEn));
             builder.AppendLine("PiperJa=" + EscapeIniValue(PiperVoiceJa));
+            builder.AppendLine();
+            builder.AppendLine("[Ocr]");
+            builder.AppendLine("; OCR 引擎：Windows（預設）或 PaddleOCR（PP-OCRv5 模型下載至程式同目錄 ocr/）");
+            builder.AppendLine("Engine=" + EscapeIniValue(NormalizeOcrEngine(OcrEngine)));
             builder.AppendLine();
             builder.AppendLine("[Engine]");
             builder.AppendLine("Engine=" + EscapeIniValue(NormalizeEngine(Engine)));
@@ -1158,7 +1180,7 @@ namespace AITranslator
             request.Timeout = timeoutMs;
             request.ContentType = "application/json; charset=utf-8";
             request.ContentLength = bytes.Length;
-            request.UserAgent = "AI-translator/3.6.52";
+            request.UserAgent = "AI-translator/3.6.53";
             if (headers != null)
                 foreach (KeyValuePair<string, string> header in headers)
                     request.Headers[header.Key] = header.Value;
@@ -1223,7 +1245,7 @@ namespace AITranslator
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
             request.Method = "GET";
             request.Timeout = timeoutMs;
-            request.UserAgent = "AI-translator/3.6.52";
+            request.UserAgent = "AI-translator/3.6.53";
             using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
             using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
             {
@@ -2058,7 +2080,7 @@ namespace AITranslator
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = "HEAD";
-            req.UserAgent = "AI-translator/3.6.52";
+            req.UserAgent = "AI-translator/3.6.53";
             req.Timeout = 20000;
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
             {
@@ -2191,7 +2213,7 @@ namespace AITranslator
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent = "AI-translator/3.6.52";
+            req.UserAgent = "AI-translator/3.6.53";
             req.Timeout = 60000;
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
             using (Stream input = resp.GetResponseStream())
@@ -2237,6 +2259,556 @@ namespace AITranslator
             {
                 if (RuntimeInstalled) return;
                 Thread.Sleep(500);
+            }
+        }
+    }
+
+    // ---------- PaddleOCR 離線辨識（v3.6.53，可選引擎，預設 Windows OCR） ----------
+    // PP-OCRv5 mobile（det 約4.8MB + rec 約16.5MB + 字典，PaddlePaddle/
+    // RapidAI，Apache-2.0）+ ONNX Runtime 1.20.1（Microsoft，MIT）下載至
+    // 程式同目錄 ocr/，同 Piper 語音包作法：設定頁下載按鈕+進度、已存在
+    // 覆蓋重下（.part 暫存成功才覆蓋）、啟動背景檢查更新只提示不自動下載。
+    // 推論以反射載入 ocr/Microsoft.ML.OnnxRuntime.dll（managed）+ 原生
+    // onnxruntime.dll，維持單檔 exe、免編譯期參考。截圖只在記憶體，
+    // log 只記長度/diag。模型未下載或推論失敗時呼叫端退回 Windows OCR。
+    internal static class PaddleOcrService
+    {
+        public const string OrtVersion = "1.20.1";
+        private const string OrtZipUrl =
+            "https://github.com/microsoft/onnxruntime/releases/download/v1.20.1/onnxruntime-win-x64-1.20.1.zip";
+        private const string OrtManagedUrl =
+            "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime.managed/1.20.1/microsoft.ml.onnxruntime.managed.1.20.1.nupkg";
+        private const string DetUrl =
+            "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.4.0/onnx/PP-OCRv5/det/ch_PP-OCRv5_mobile_det.onnx";
+        private const string RecUrl =
+            "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.4.0/onnx/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile_infer.onnx";
+        private const string DictUrl =
+            "https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.4.0/paddle/PP-OCRv5/rec/ch_PP-OCRv5_rec_mobile_infer/ppocrv5_dict.txt";
+
+        public static string OcrDir
+        { get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ocr"); } }
+        private static string NativeDll { get { return Path.Combine(OcrDir, "onnxruntime.dll"); } }
+        private static string ManagedDll { get { return Path.Combine(OcrDir, "Microsoft.ML.OnnxRuntime.dll"); } }
+        private static string DetModel { get { return Path.Combine(OcrDir, "ch_PP-OCRv5_mobile_det.onnx"); } }
+        private static string RecModel { get { return Path.Combine(OcrDir, "ch_PP-OCRv5_rec_mobile_infer.onnx"); } }
+        private static string DictFile { get { return Path.Combine(OcrDir, "ppocrv5_dict.txt"); } }
+        public static bool IsInstalled
+        {
+            get
+            {
+                return File.Exists(NativeDll) && File.Exists(ManagedDll)
+                    && File.Exists(DetModel) && File.Exists(RecModel)
+                    && File.Exists(DictFile);
+            }
+        }
+        public static string DescribeInstalled()
+        {
+            return "PaddleOCR（PP-OCRv5 mobile，中英日）：" + (IsInstalled
+                ? "已安裝" : "未下載（模型約21MB + ONNX Runtime 約65MB，下載後解壓只保留 dll）")
+                + "；存放位置：" + OcrDir;
+        }
+
+        private static long HeadLength(string url)
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.Method = "HEAD"; req.UserAgent = "AI-translator/3.6.53"; req.Timeout = 20000;
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                return resp.ContentLength;
+        }
+
+        // 啟動檢查更新：比對 det/rec 線上大小與本機，僅提示不自動下載。
+        public static void CheckUpdatesAsync(Action<string> done)
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string notice = null;
+                try
+                {
+                    if (IsInstalled)
+                    {
+                        long det = HeadLength(DetUrl), rec = HeadLength(RecUrl);
+                        bool changed = (det > 0 && det != new FileInfo(DetModel).Length)
+                            || (rec > 0 && rec != new FileInfo(RecModel).Length);
+                        if (changed)
+                            notice = "PaddleOCR 模型有更新，請在設定頁 OCR 區塊點「下載 PaddleOCR」"
+                                + "覆蓋重新下載（不會自動下載）。";
+                    }
+                }
+                catch { notice = null; }
+                if (done != null) done(notice);
+            });
+        }
+
+        public static void DownloadAsync(Action<int, string> progress,
+            Action<bool, string> done)
+        {
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                try
+                {
+                    Directory.CreateDirectory(OcrDir);
+                    bool overwrite = IsInstalled;
+                    string tag = overwrite ? "覆蓋重新下載 " : "下載 ";
+                    // 1) ONNX Runtime 原生 zip（約65MB）解壓取 onnxruntime.dll
+                    string zip = Path.Combine(OcrDir, "onnxruntime-win-x64.zip.part");
+                    DownloadFile(OrtZipUrl, zip, delegate(int pct)
+                    { if (progress != null) progress(pct * 55 / 100, tag + "ONNX Runtime " + pct + "%…"); });
+                    if (progress != null) progress(56, "解壓縮 ONNX Runtime…");
+                    string extractDir = Path.Combine(OcrDir, "ort-extract");
+                    ExtractZipTo(zip, extractDir);
+                    string found = FindFile(extractDir, "onnxruntime.dll");
+                    if (found == null) throw new InvalidOperationException("ONNX Runtime 解壓後找不到 onnxruntime.dll。");
+                    MovePart(found, NativeDll + ".part2");
+                    MovePart(NativeDll + ".part2", NativeDll);
+                    try { Directory.Delete(extractDir, true); } catch { }
+                    try { File.Delete(zip); } catch { }
+                    // 2) managed dll（nupkg 為 zip，取 lib 內 dll）
+                    string nupkg = Path.Combine(OcrDir, "ort-managed.nupkg.part");
+                    DownloadFile(OrtManagedUrl, nupkg, delegate(int pct)
+                    { if (progress != null) progress(57 + pct * 3 / 100, tag + "ONNX Runtime managed " + pct + "%…"); });
+                    string mDir = Path.Combine(OcrDir, "ort-managed-extract");
+                    ExtractZipTo(nupkg, mDir);
+                    string mFound = FindFile(mDir, "Microsoft.ML.OnnxRuntime.dll");
+                    if (mFound == null) throw new InvalidOperationException("managed 套件內找不到 Microsoft.ML.OnnxRuntime.dll。");
+                    MovePart(mFound, ManagedDll + ".part2");
+                    MovePart(ManagedDll + ".part2", ManagedDll);
+                    try { Directory.Delete(mDir, true); } catch { }
+                    try { File.Delete(nupkg); } catch { }
+                    // 3) det/rec/dict（.part 成功才覆蓋，失敗保留原檔）
+                    DownloadFile(DetUrl, DetModel + ".part", delegate(int pct)
+                    { if (progress != null) progress(60 + pct * 10 / 100, tag + "PP-OCRv5 det 模型 " + pct + "%…"); });
+                    DownloadFile(RecUrl, RecModel + ".part", delegate(int pct)
+                    { if (progress != null) progress(70 + pct * 25 / 100, tag + "PP-OCRv5 rec 模型 " + pct + "%…"); });
+                    DownloadFile(DictUrl, DictFile + ".part", delegate(int pct)
+                    { if (progress != null) progress(95 + pct * 5 / 100, tag + "字典 " + pct + "%…"); });
+                    foreach (string f in new string[] { DetModel, RecModel, DictFile })
+                        if (new FileInfo(f + ".part").Length == 0)
+                            throw new InvalidOperationException("下載檔案為空：" + Path.GetFileName(f));
+                    MovePart(DetModel + ".part", DetModel);
+                    MovePart(RecModel + ".part", RecModel);
+                    MovePart(DictFile + ".part", DictFile);
+                    ResetSessions();
+                    if (done != null) done(true, "PaddleOCR " + (overwrite ? "已覆蓋重新下載完成" : "下載完成")
+                        + "，已安裝於 " + OcrDir);
+                }
+                catch (Exception ex)
+                {
+                    AppLog.Error("program", "PaddleOCR 下載失敗", ex);
+                    if (done != null) done(false, "PaddleOCR 下載失敗：" + ex.Message
+                        + "（請確認網路後重試；檔案放在 " + OcrDir + "）");
+                }
+            });
+        }
+
+        private static string FindFile(string dir, string name)
+        {
+            try
+            {
+                foreach (string f in Directory.GetFiles(dir, name, SearchOption.AllDirectories))
+                    return f;
+            }
+            catch { }
+            return null;
+        }
+
+        private static void ExtractZipTo(string zipPath, string destDir)
+        {
+            Directory.CreateDirectory(destDir);
+            Type shellType = Type.GetTypeFromProgID("Shell.Application");
+            if (shellType == null) throw new InvalidOperationException("無法使用系統解壓縮。");
+            object shell = Activator.CreateInstance(shellType);
+            object zipFolder = shellType.InvokeMember("NameSpace",
+                BindingFlags.InvokeMethod, null, shell, new object[] { zipPath });
+            object destFolder = shellType.InvokeMember("NameSpace",
+                BindingFlags.InvokeMethod, null, shell, new object[] { destDir });
+            object items = zipFolder.GetType().InvokeMember("Items",
+                BindingFlags.InvokeMethod, null, zipFolder, null);
+            destFolder.GetType().InvokeMember("CopyHere",
+                BindingFlags.InvokeMethod, null, destFolder, new object[] { items, 4 | 16 | 1024 });
+            for (int i = 0; i < 240; i++)
+            {
+                Thread.Sleep(500);
+                try
+                {
+                    if (Directory.GetFiles(destDir, "*", SearchOption.AllDirectories).Length > 0
+                        && FindFile(destDir, "onnxruntime.dll") != null) return;
+                    if (FindFile(destDir, "Microsoft.ML.OnnxRuntime.dll") != null) return;
+                }
+                catch { }
+            }
+        }
+
+        private static void MovePart(string part, string dest)
+        {
+            string backup = dest + ".bak";
+            try { if (File.Exists(backup)) File.Delete(backup); } catch { }
+            bool had = File.Exists(dest);
+            if (had) File.Move(dest, backup);
+            try
+            {
+                File.Move(part, dest);
+                try { if (File.Exists(backup)) File.Delete(backup); } catch { }
+            }
+            catch
+            {
+                try { if (File.Exists(dest)) File.Delete(dest); } catch { }
+                if (had && File.Exists(backup)) File.Move(backup, dest);
+                throw;
+            }
+        }
+
+        private static void DownloadFile(string url, string dest, Action<int> progress)
+        {
+            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.UserAgent = "AI-translator/3.6.53"; req.Timeout = 120000;
+            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+            using (Stream input = resp.GetResponseStream())
+            using (FileStream output = new FileStream(dest, FileMode.Create, FileAccess.Write))
+            {
+                long total = resp.ContentLength, read = 0;
+                byte[] buffer = new byte[65536]; int n;
+                while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
+                {
+                    output.Write(buffer, 0, n); read += n;
+                    if (progress != null && total > 0)
+                        progress((int)Math.Min(100, read * 100 / total));
+                }
+            }
+        }
+
+        // ---------- 推論（反射 ONNX Runtime managed） ----------
+        private static readonly object sessionLock = new object();
+        private static object detSession, recSession;
+        private static string[] dictChars;
+        private static Assembly ortAssembly;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool SetDllDirectory(string path);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr LoadLibrary(string path);
+
+        private static void ResetSessions()
+        {
+            lock (sessionLock)
+            {
+                foreach (object s in new object[] { detSession, recSession })
+                { try { IDisposable d = s as IDisposable; if (d != null) d.Dispose(); } catch { } }
+                detSession = null; recSession = null; dictChars = null;
+            }
+        }
+
+        private static bool EnsureSessions(out string diag)
+        {
+            diag = "";
+            lock (sessionLock)
+            {
+                if (detSession != null && recSession != null && dictChars != null) return true;
+                try
+                {
+                    SetDllDirectory(OcrDir);
+                    LoadLibrary(NativeDll);
+                    if (ortAssembly == null) ortAssembly = Assembly.LoadFrom(ManagedDll);
+                    Type sessionType = ortAssembly.GetType("Microsoft.ML.OnnxRuntime.InferenceSession");
+                    detSession = Activator.CreateInstance(sessionType, DetModel);
+                    recSession = Activator.CreateInstance(sessionType, RecModel);
+                    dictChars = File.ReadAllLines(DictFile, Encoding.UTF8);
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    Exception inner = ex;
+                    TargetInvocationException tie = ex as TargetInvocationException;
+                    if (tie != null && tie.InnerException != null) inner = tie.InnerException;
+                    diag = "paddle-init-ex=" + inner.GetType().Name + " " + inner.Message;
+                    AppLog.Error("program", "PaddleOCR 初始化失敗 " + diag, inner);
+                    detSession = null; recSession = null;
+                    return false;
+                }
+            }
+        }
+
+        // 執行 session：input [1,3,H,W] float，回傳輸出 tensor 資料與 dims。
+        private static float[] RunSession(object session, float[] input,
+            int height, int width, out int[] dims, out string diag)
+        {
+            dims = null; diag = "";
+            // 輸入名稱取 InputMetadata 第一個 key（PP-OCR 為 "x"）
+            string inputName = "x";
+            try
+            {
+                object meta = session.GetType().GetProperty("InputMetadata")
+                    .GetValue(session, null);
+                System.Collections.IDictionary dict = meta as System.Collections.IDictionary;
+                if (dict != null)
+                    foreach (System.Collections.DictionaryEntry e in dict)
+                    { inputName = (string)e.Key; break; }
+            }
+            catch { }
+            Type denseType = ortAssembly.GetType(
+                "Microsoft.ML.OnnxRuntime.Tensors.DenseTensor`1")
+                .MakeGenericType(typeof(float));
+            object tensor = Activator.CreateInstance(denseType,
+                new object[] { new int[] { 1, 3, height, width } });
+            // DenseTensor.Buffer 為 Memory<float>，經 ToArray 不可寫；
+            // 改以索引器逐點填入（框選圖不大，可接受）。
+            PropertyInfo indexer = null;
+            foreach (PropertyInfo p in denseType.GetProperties())
+                if (p.GetIndexParameters().Length == 4) { indexer = p; break; }
+            if (indexer == null) { diag = "paddle-tensor-indexer-missing"; return null; }
+            int plane = height * width;
+            for (int c = 0; c < 3; c++)
+                for (int y = 0; y < height; y++)
+                    for (int x = 0; x < width; x++)
+                        indexer.SetValue(tensor, input[c * plane + y * width + x],
+                            new object[] { 0, c, y, x });
+            Type namedType = ortAssembly.GetType("Microsoft.ML.OnnxRuntime.NamedOnnxValue");
+            MethodInfo create = null;
+            foreach (MethodInfo m in namedType.GetMethods(BindingFlags.Public | BindingFlags.Static))
+                if (m.Name == "CreateFromTensor" && m.IsGenericMethodDefinition)
+                { create = m; break; }
+            object named = create.MakeGenericMethod(typeof(float))
+                .Invoke(null, new object[] { inputName, tensor });
+            Array inputs = Array.CreateInstance(namedType, 1);
+            inputs.SetValue(named, 0);
+            MethodInfo run = null;
+            foreach (MethodInfo m in session.GetType().GetMethods())
+                if (m.Name == "Run" && m.GetParameters().Length == 1) { run = m; break; }
+            object results = run.Invoke(session, new object[] { inputs });
+            try
+            {
+                System.Collections.IEnumerable enumerable =
+                    results as System.Collections.IEnumerable;
+                object first = null;
+                foreach (object item in enumerable) { first = item; break; }
+                if (first == null) { diag = "paddle-no-output"; return null; }
+                MethodInfo asTensor = null;
+                foreach (MethodInfo m in first.GetType().GetMethods())
+                    if (m.Name == "AsTensor" && m.IsGenericMethodDefinition)
+                    { asTensor = m; break; }
+                object outTensor = asTensor.MakeGenericMethod(typeof(float))
+                    .Invoke(first, null);
+                object dimObj = outTensor.GetType().GetProperty("Dimensions")
+                    .GetValue(outTensor, null);
+                // Dimensions 為 ReadOnlySpan<int>，反射取 Length/索引
+                int rank = (int)dimObj.GetType().GetProperty("Length").GetValue(dimObj, null);
+                dims = new int[rank];
+                PropertyInfo dimIndexer = null;
+                foreach (PropertyInfo p in dimObj.GetType().GetProperties())
+                    if (p.GetIndexParameters().Length == 1) { dimIndexer = p; break; }
+                long total = 1;
+                for (int i = 0; i < rank; i++)
+                {
+                    dims[i] = (int)dimIndexer.GetValue(dimObj, new object[] { i });
+                    total *= dims[i];
+                }
+                // 以索引器讀出（dims 2~4 維補 0）
+                PropertyInfo outIndexer = null;
+                foreach (PropertyInfo p in outTensor.GetType().GetProperties())
+                    if (p.GetIndexParameters().Length == rank) { outIndexer = p; break; }
+                if (outIndexer == null) { diag = "paddle-out-indexer-missing rank=" + rank; return null; }
+                float[] data = new float[total];
+                int[] idx = new int[rank];
+                object[] idxObj = new object[rank];
+                for (long n = 0; n < total; n++)
+                {
+                    long rem = n;
+                    for (int i = rank - 1; i >= 0; i--)
+                    { idx[i] = (int)(rem % dims[i]); rem /= dims[i]; }
+                    for (int i = 0; i < rank; i++) idxObj[i] = idx[i];
+                    data[n] = (float)outIndexer.GetValue(outTensor, idxObj);
+                }
+                return data;
+            }
+            finally
+            {
+                try { IDisposable d = results as IDisposable; if (d != null) d.Dispose(); } catch { }
+            }
+        }
+
+        private static float[] BitmapToTensor(Bitmap bmp, int height, int width)
+        {
+            using (Bitmap resized = new Bitmap(width, height,
+                System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            {
+                using (Graphics g = Graphics.FromImage(resized))
+                {
+                    g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                    g.Clear(Color.White);
+                    g.DrawImage(bmp, 0, 0, width, height);
+                }
+                System.Drawing.Imaging.BitmapData data = resized.LockBits(
+                    new Rectangle(0, 0, width, height),
+                    System.Drawing.Imaging.ImageLockMode.ReadOnly,
+                    System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                try
+                {
+                    int stride = Math.Abs(data.Stride);
+                    byte[] bytes = new byte[stride * height];
+                    Marshal.Copy(data.Scan0, bytes, 0, bytes.Length);
+                    float[] tensor = new float[3 * height * width];
+                    int plane = height * width;
+                    for (int y = 0; y < height; y++)
+                        for (int x = 0; x < width; x++)
+                        {
+                            int i = y * stride + x * 4; // BGRA
+                            tensor[y * width + x] = (bytes[i] / 255f - 0.5f) / 0.5f;
+                            tensor[plane + y * width + x] = (bytes[i + 1] / 255f - 0.5f) / 0.5f;
+                            tensor[2 * plane + y * width + x] = (bytes[i + 2] / 255f - 0.5f) / 0.5f;
+                        }
+                    return tensor;
+                }
+                finally { resized.UnlockBits(data); }
+            }
+        }
+
+        // det 機率圖 -> 文字框（連通域 + 擴框近似 unclip），座標回原圖。
+        private static List<Rectangle> DetectBoxes(Bitmap bmp, out string diag)
+        {
+            diag = "";
+            double scale = 1.0;
+            int longSide = Math.Max(bmp.Width, bmp.Height);
+            if (longSide > 960) scale = 960.0 / longSide;
+            else if (bmp.Height < 64) scale = Math.Min(3.0, 96.0 / Math.Max(1, bmp.Height));
+            int w = Math.Max(32, (int)Math.Round(bmp.Width * scale / 32.0) * 32);
+            int h = Math.Max(32, (int)Math.Round(bmp.Height * scale / 32.0) * 32);
+            float[] input = BitmapToTensor(bmp, h, w);
+            int[] dims; string runDiag;
+            float[] prob = RunSession(detSession, input, h, w, out dims, out runDiag);
+            if (prob == null) { diag = runDiag; return null; }
+            int ph = dims.Length >= 3 ? dims[dims.Length - 2] : h;
+            int pw = dims.Length >= 2 ? dims[dims.Length - 1] : w;
+            bool[] mask = new bool[pw * ph];
+            for (int i = 0; i < mask.Length && i < prob.Length; i++)
+                mask[i] = prob[i] > 0.3f;
+            bool[] seen = new bool[mask.Length];
+            List<Rectangle> boxes = new List<Rectangle>();
+            int[] stack = new int[mask.Length];
+            for (int start = 0; start < mask.Length; start++)
+            {
+                if (!mask[start] || seen[start]) continue;
+                int sp = 0; stack[sp++] = start; seen[start] = true;
+                int minX = pw, maxX = 0, minY = ph, maxY = 0, count = 0;
+                double scoreSum = 0;
+                while (sp > 0)
+                {
+                    int cur = stack[--sp];
+                    int cx = cur % pw, cy = cur / pw;
+                    if (cx < minX) minX = cx; if (cx > maxX) maxX = cx;
+                    if (cy < minY) minY = cy; if (cy > maxY) maxY = cy;
+                    count++; scoreSum += prob[cur];
+                    int[] nb = { cur - 1, cur + 1, cur - pw, cur + pw };
+                    foreach (int next in nb)
+                    {
+                        if (next < 0 || next >= mask.Length || seen[next] || !mask[next]) continue;
+                        int nx = next % pw;
+                        if (Math.Abs(nx - cx) > 1) continue;
+                        seen[next] = true; stack[sp++] = next;
+                    }
+                }
+                if (count < 8 || scoreSum / count < 0.5) continue;
+                double sx = (double)bmp.Width / pw, sy = (double)bmp.Height / ph;
+                int bx = (int)(minX * sx), by = (int)(minY * sy);
+                int bw = (int)((maxX - minX + 1) * sx), bh = (int)((maxY - minY + 1) * sy);
+                int padX = Math.Max(2, bh / 2), padY = Math.Max(2, bh / 4);
+                bx = Math.Max(0, bx - padX); by = Math.Max(0, by - padY);
+                bw = Math.Min(bmp.Width - bx, bw + padX * 2);
+                bh = Math.Min(bmp.Height - by, bh + padY * 2);
+                if (bw >= 4 && bh >= 4) boxes.Add(new Rectangle(bx, by, bw, bh));
+            }
+            boxes.Sort(delegate(Rectangle a, Rectangle b)
+            {
+                int dy = a.Y - b.Y;
+                if (Math.Abs(dy) > Math.Min(a.Height, b.Height) / 2) return dy;
+                return a.X - b.X;
+            });
+            diag = "detBoxes=" + boxes.Count + " detSize=" + w + "x" + h;
+            return boxes;
+        }
+
+        private static string RecognizeLine(Bitmap line, out string diag)
+        {
+            diag = "";
+            int h = 48;
+            int w = (int)Math.Round(48.0 * line.Width / Math.Max(1, line.Height));
+            w = Math.Max(16, Math.Min(960, w));
+            float[] input = BitmapToTensor(line, h, w);
+            int[] dims; string runDiag;
+            float[] logits = RunSession(recSession, input, h, w, out dims, out runDiag);
+            if (logits == null) { diag = runDiag; return null; }
+            // dims [1,T,C]，CTC greedy：0=blank，1..dict，末=空白字元
+            int tSteps = dims.Length >= 2 ? dims[dims.Length - 2] : 0;
+            int classes = dims.Length >= 1 ? dims[dims.Length - 1] : 0;
+            if (tSteps <= 0 || classes <= 0) { diag = "paddle-rec-dims"; return null; }
+            StringBuilder sb = new StringBuilder();
+            int prev = 0;
+            for (int t = 0; t < tSteps; t++)
+            {
+                int best = 0; float bestVal = float.MinValue;
+                int baseIdx = t * classes;
+                for (int c = 0; c < classes; c++)
+                {
+                    float v = logits[baseIdx + c];
+                    if (v > bestVal) { bestVal = v; best = c; }
+                }
+                if (best != 0 && best != prev)
+                {
+                    if (best - 1 < dictChars.Length) sb.Append(dictChars[best - 1]);
+                    else sb.Append(' ');
+                }
+                prev = best;
+            }
+            return sb.ToString().Trim();
+        }
+
+        public static string Recognize(Bitmap bitmap, out string diag)
+        {
+            diag = "";
+            if (!IsInstalled) { diag = "paddle-not-installed"; return null; }
+            string initDiag;
+            if (!EnsureSessions(out initDiag)) { diag = initDiag; return null; }
+            try
+            {
+                lock (sessionLock)
+                {
+                    string detDiag;
+                    List<Rectangle> boxes = DetectBoxes(bitmap, out detDiag);
+                    if (boxes == null) { diag = detDiag; return null; }
+                    List<string> lines = new List<string>();
+                    if (boxes.Count == 0)
+                    {
+                        string lineDiag;
+                        string whole = RecognizeLine(bitmap, out lineDiag);
+                        if (!string.IsNullOrWhiteSpace(whole)) lines.Add(whole);
+                        diag = "engine=paddle " + detDiag + " whole-image";
+                    }
+                    else
+                    {
+                        foreach (Rectangle box in boxes)
+                        {
+                            using (Bitmap crop = bitmap.Clone(box,
+                                System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+                            {
+                                string lineDiag;
+                                string text = RecognizeLine(crop, out lineDiag);
+                                if (!string.IsNullOrWhiteSpace(text)) lines.Add(text);
+                            }
+                        }
+                        diag = "engine=paddle " + detDiag + " lines=" + lines.Count;
+                    }
+                    string joined = string.Join("\n", lines.ToArray()).Trim();
+                    return joined.Length > 0 ? joined : null;
+                }
+            }
+            catch (Exception ex)
+            {
+                Exception inner = ex;
+                TargetInvocationException tie = ex as TargetInvocationException;
+                if (tie != null && tie.InnerException != null) inner = tie.InnerException;
+                diag = "paddle-ex=" + inner.GetType().Name + " " + inner.Message;
+                AppLog.Error("program", "PaddleOCR 辨識失敗 " + diag, inner);
+                return null;
             }
         }
     }
@@ -4535,6 +5107,11 @@ namespace AITranslator
         private ComboBox cmbPiperEn;
         private ComboBox cmbPiperJa;
         private Label lblPiperInfo;
+        private ComboBox cmbOcrEngine;
+        private Label lblOcrInfo;
+        private Button btnDownloadPaddle;
+        private string ocrUpdateNotice = "";
+        private bool ocrUpdateChecked;
         private string piperUpdateNotice = ""; // 啟動檢查到的語音包更新提示（顯示於 Piper 狀態區）
         private bool piperUpdateChecked;
         // 語音引擎欄位啟用邏輯（v3.6.19）：選 Windows 時 Piper 控制全部 Disabled，
@@ -4722,6 +5299,7 @@ namespace AITranslator
             if (Translator.NeedsGeminiKey(settings))
                 SetStatus("目前引擎為 Gemini 但尚未填 API Key：請到「設定」頁簽填入，或改用 MyMemory（免 key）。填好前不會送出任何文字。", true);
             CheckPiperUpdatesOnStartup();
+            CheckOcrUpdatesOnStartup();
         }
 
         // 開啟時自動縮小到功能列（預設開啟）：攔截 Application.Run 的第一次
@@ -5061,6 +5639,15 @@ namespace AITranslator
         // UIA／原生控制項訊息／WM_COPY，避免等待期間選取被清除。
         // Ctrl+C 優先流程失敗後，才擷取 OCR 截圖與候選視窗，背景跑
         // UIA + 原生控制項訊息，皆失敗再回 UI 執行緒跑 WM_COPY，OCR 最後。
+        // v3.6.53：Muse（Muse.Root，WinUI/WebView）專屬判定。
+        private static bool IsMuseRoot(IntPtr root)
+        {
+            string name = ProcessNameOf(root);
+            return name != null && (name.IndexOf("Muse",
+                StringComparison.OrdinalIgnoreCase) >= 0
+                || name.IndexOf("webview", StringComparison.OrdinalIgnoreCase) >= 0);
+        }
+
         private void OnSelectionCopyTimerTick(object sender, EventArgs e)
         {
             selectionCopyTimer.Stop();
@@ -5095,6 +5682,18 @@ namespace AITranslator
                     + " continue by down-point window");
             }
             IntPtr rootForUia = pendingSelectionRoot;
+            bool museProfile = IsMuseRoot(rootForUia);
+            Bitmap musePreShot = null;
+            if (museProfile)
+            {
+                // Muse：放開當下先截 OCR 圖（選取反白/畫面未變），
+                // Ctrl+C 成功即釋放；失敗直達 OCR 不等 UIA/WM_COPY。
+                string preDiag;
+                musePreShot = CaptureSelectionBitmap(downPoint, point,
+                    out preDiag);
+                SelectionLog("muse-profile=1 ocr-pre-capture " + preDiag
+                    + " elapsed=" + selWatch.ElapsedMilliseconds);
+            }
 
             // 主流程（v3.6.48）：保留原始剪貼簿 > 框選文字 > 複製到
             // 剪貼簿 > 進行翻譯 > 還原剪貼簿。TryGetSelectedTextViaCtrlC
@@ -5105,7 +5704,7 @@ namespace AITranslator
             bool ctrlHandled = false;
             long ctrlStart = selWatch.ElapsedMilliseconds;
             string ctrlText = TryGetSelectedTextViaCtrlC(
-                rootForUia, true, delegate(string copiedText)
+                rootForUia, true, museProfile, delegate(string copiedText)
                 {
                     if (generation != selectionGeneration
                         || !settings.MonitorClipboard
@@ -5125,18 +5724,25 @@ namespace AITranslator
                 + " totalMs=" + ctrlElapsed);
             if (generation != selectionGeneration
                 || !settings.MonitorClipboard || !settings.SelectionAutoCopy)
-                return;
+            { if (musePreShot != null) musePreShot.Dispose(); return; }
             if (ctrlHandled || !string.IsNullOrWhiteSpace(ctrlText))
-                return;
+            { if (musePreShot != null) musePreShot.Dispose(); return; }
 
             // Ctrl+C 優先流程失敗後才做備援準備，避免拖延主流程：
             // 先擷取 OCR 截圖（選取反白可能仍在），再收集候選視窗。
-            string ocrCaptureDiag;
-            Bitmap ocrBitmap = CaptureSelectionBitmap(downPoint, point,
-                out ocrCaptureDiag);
-            SelectionLog("ocr capture " + ocrCaptureDiag
-                + " elapsed=" + selWatch.ElapsedMilliseconds);
-            List<IntPtr> candidates = CollectSelectionCandidates(downPoint, point, rootForUia);
+            string ocrCaptureDiag = "";
+            Bitmap ocrBitmap = musePreShot != null ? musePreShot
+                : CaptureSelectionBitmap(downPoint, point,
+                    out ocrCaptureDiag);
+            if (musePreShot == null)
+                SelectionLog("ocr capture " + ocrCaptureDiag
+                    + " elapsed=" + selWatch.ElapsedMilliseconds);
+            else
+                SelectionLog("muse-skip uia/native/wmcopy -> ocr direct"
+                    + " elapsed=" + selWatch.ElapsedMilliseconds);
+            List<IntPtr> candidates = museProfile
+                ? new List<IntPtr>()
+                : CollectSelectionCandidates(downPoint, point, rootForUia);
             SelectionLog("candidates=" + candidates.Count
                 + " classes=" + CandidateClasses(candidates)
                 + " elapsed=" + selWatch.ElapsedMilliseconds);
@@ -5146,7 +5752,7 @@ namespace AITranslator
                 string text = null; string diag = ""; string strategy = null;
                 // 備援1：UIA TextPattern。Ctrl+C 優先流程已失敗才跑，
                 // 最多 2 次嘗試（間隔 80ms），空選取即提早進後續備援。
-                int[] delays = new int[]{0,80};
+                int[] delays = museProfile ? new int[0] : new int[]{0,40}; // v3.6.53 Muse 跳過 UIA 深搜；一般間隔 80->40ms
                 for (int attempt = 0; attempt < delays.Length && string.IsNullOrWhiteSpace(text); attempt++)
                 {
                     if (delays[attempt] > 0) Thread.Sleep(delays[attempt]);
@@ -5157,12 +5763,12 @@ namespace AITranslator
                         + " elapsed=" + selWatch.ElapsedMilliseconds + " " + diag);
                     if (!string.IsNullOrWhiteSpace(text)) { strategy = "uia"; break; }
                 }
-                if (strategy == null)
+                if (strategy == null && !museProfile)
                     SelectionLog("uia empty-selection early-exit elapsed="
                         + selWatch.ElapsedMilliseconds + " -> native/wmcopy/ocr");
                 // 備援2：原生控制項訊息（不動剪貼簿）
-                string nativeDiag = "";
-                if (strategy == null)
+                string nativeDiag = museProfile ? "muse-skip" : "";
+                if (strategy == null && !museProfile)
                 {
                     long nativeStart = selWatch.ElapsedMilliseconds;
                     text = TryGetSelectedTextNative(candidates, out nativeDiag);
@@ -5191,9 +5797,10 @@ namespace AITranslator
                         return;
                     }
                     // 備援3：WM_COPY 備份還原（UI 執行緒，剪貼簿需 STA）
-                    string wmDiag;
+                    string wmDiag = museProfile ? "muse-skip" : "";
                     long wmStart = selWatch.ElapsedMilliseconds;
-                    string wmText = TryGetSelectedTextViaWmCopy(candidates, out wmDiag);
+                    string wmText = museProfile ? null
+                        : TryGetSelectedTextViaWmCopy(candidates, out wmDiag);
                     SelectionLog("wmcopy done ms=" + (selWatch.ElapsedMilliseconds-wmStart)
                         + " elapsed=" + selWatch.ElapsedMilliseconds);
                     if (!string.IsNullOrWhiteSpace(wmText))
@@ -5217,10 +5824,10 @@ namespace AITranslator
                         string ocrDiag = "";
                         long ocrStart = selWatch.ElapsedMilliseconds;
                         string ocrText = ocrShot == null ? null
-                            : TryGetSelectedTextViaOcr(ocrShot, out ocrDiag);
+                            : TryGetSelectedTextViaOcr(ocrShot, museProfile, out ocrDiag);
                         if (ocrShot == null) ocrDiag = "capture-failed";
                         if (ocrShot != null) ocrShot.Dispose();
-                        SelectionLog("ocr len=" + (ocrText == null ? 0 : ocrText.Trim().Length)
+                        SelectionLog((museProfile ? "muse-ocr len=" : "ocr len=") + (ocrText == null ? 0 : ocrText.Trim().Length)
                             + " ms=" + (selWatch.ElapsedMilliseconds - ocrStart)
                             + " elapsed=" + selWatch.ElapsedMilliseconds
                             + " diag=" + ocrDiag);
@@ -6051,7 +6658,8 @@ namespace AITranslator
         // 仍按住則不執行；Ctrl 已按住時只送 C 按下/放開、不動 Ctrl
         // 狀態；Ctrl 未按住時一批送 Ctrl↓ C↓ C↑ Ctrl↑，不殘留按鍵。
         private string TryGetSelectedTextViaCtrlC(IntPtr rootHwnd,
-            bool ctrlFirst, Action<string> copiedTextHandler, out string diag)
+            bool ctrlFirst, bool museProfile,
+            Action<string> copiedTextHandler, out string diag)
         {
             string logPrefix = ctrlFirst ? "ctrlc-first" : "ctrlc";
             diag = "";
@@ -6123,7 +6731,8 @@ namespace AITranslator
                 uint sequenceBefore = GetClipboardSequenceNumber();
                 uint sent = 0; int sendError = 0; bool changed = false;
                 int sends = 0;
-                for (int sendAttempt = 0; sendAttempt < 2 && !changed; sendAttempt++)
+                int maxSends = museProfile ? 3 : 2;
+                for (int sendAttempt = 0; sendAttempt < maxSends && !changed; sendAttempt++)
                 {
                     if (sendAttempt > 0) Thread.Sleep(60);
                     // v3.6.49：每次送鍵前不搶焦點地確認前景根視窗
@@ -6163,8 +6772,13 @@ namespace AITranslator
                     sends++;
                     sendError = sent == (uint)inputs.Length
                         ? 0 : Marshal.GetLastWin32Error();
-                    DateTime deadline = DateTime.UtcNow.AddMilliseconds(
-                        sendAttempt == 0 ? 400 : 600);
+                    // v3.6.53 Muse 分段輪詢：250/450/700ms 三送，
+                    // 早重送早成功、總等待延長；一般程式 400/600ms。
+                    int waitMs = museProfile
+                        ? (sendAttempt == 0 ? 250
+                            : sendAttempt == 1 ? 450 : 700)
+                        : (sendAttempt == 0 ? 400 : 600);
+                    DateTime deadline = DateTime.UtcNow.AddMilliseconds(waitMs);
                     while (DateTime.UtcNow < deadline)
                     {
                         if (GetClipboardSequenceNumber() != sequenceBefore)
@@ -6179,7 +6793,8 @@ namespace AITranslator
                         + " fg=" + ProcessNameOf(GetForegroundWindow())
                         + " root=" + ProcessNameOf(rootHwnd));
                 }
-                string d = "method=scancode sent=" + sent + "/" + inputs.Length
+                string d = (museProfile ? "muse-profile=1 " : "")
+                    + "method=scancode sent=" + sent + "/" + inputs.Length
                     + " sends=" + sends
                     + " ctrlHeld=" + ctrlHeld
                     + " seqChanged=" + changed
@@ -6393,8 +7008,29 @@ namespace AITranslator
         // 為最後備援。截圖前處理：小圖放大至高約 90px（最多 3 倍）、
         // 灰階化、深底（選取反白）自動反轉，提高辨識率。辨識結果
         // 交 HandleIncomingText 同樣去除網址/路徑、空值不理會。
-        private static string TryGetSelectedTextViaOcr(Bitmap bitmap,
-            out string diag)
+        private string TryGetSelectedTextViaOcr(Bitmap bitmap,
+            bool museProfile, out string diag)
+        {
+            // v3.6.53：OCR 引擎可選。PaddleOCR 已選且已下載先本地推論，
+            // 未下載/失敗提示並退回 Windows 內建 OCR。
+            if (Settings.NormalizeOcrEngine(settings.OcrEngine) == "PaddleOCR")
+            {
+                string paddleDiag;
+                string paddleText = PaddleOcrService.Recognize(bitmap, out paddleDiag);
+                if (!string.IsNullOrWhiteSpace(paddleText))
+                { diag = paddleDiag; return paddleText; }
+                SelectionLog("paddle-ocr fallback-windows diag=" + paddleDiag);
+                AppLog.Error("program", "PaddleOCR 未取得文字，退回 Windows OCR diag=" + paddleDiag, null);
+                string winDiag;
+                string winText = TryGetSelectedTextViaWindowsOcr(bitmap, museProfile, out winDiag);
+                diag = paddleDiag + " fallback-windows " + winDiag;
+                return winText;
+            }
+            return TryGetSelectedTextViaWindowsOcr(bitmap, museProfile, out diag);
+        }
+
+        private static string TryGetSelectedTextViaWindowsOcr(Bitmap bitmap,
+            bool museProfile, out string diag)
         {
             diag = "";
             // v3.6.47 修復 ArgumentException 0x80070057：log 顯示
@@ -6476,7 +7112,7 @@ namespace AITranslator
                     }
                 }
                 catch { }
-                using (Bitmap prepared0 = PrepareBitmapForOcr(bitmap))
+                using (Bitmap prepared0 = PrepareBitmapForOcr(bitmap, museProfile))
                 using (Bitmap prepared = ClampBitmapForOcr(prepared0, maxDimension))
                 {
                     ocrSize = prepared.Width + "x" + prepared.Height;
@@ -6757,11 +7393,16 @@ namespace AITranslator
         // OCR 前處理：放大（高 <90px 時放大至約 90px、最多 3 倍，
         // 寬上限 4000px）、灰階化、平均亮度偏暗（選取反白深底）
         // 時反轉為黑字白底。回傳新 Bitmap，呼叫端釋放。
-        private static Bitmap PrepareBitmapForOcr(Bitmap source)
+        private static Bitmap PrepareBitmapForOcr(Bitmap source,
+            bool museProfile)
         {
+            // v3.6.53 Muse OCR 加強：放大至高約 140px（最多 4 倍）、
+            // 對比拉伸（百分位 2/98）＋反白反轉，提升小字辨識。
+            double targetH = museProfile ? 140.0 : 90.0;
+            double maxScale = museProfile ? 4.0 : 3.0;
             double scale = 1.0;
-            if (source.Height < 90)
-                scale = Math.Min(3.0, 90.0 / Math.Max(1, source.Height));
+            if (source.Height < targetH)
+                scale = Math.Min(maxScale, targetH / Math.Max(1, source.Height));
             if (source.Width * scale > 4000)
                 scale = 4000.0 / source.Width;
             int width = Math.Max(1, (int)Math.Round(source.Width * scale));
@@ -6800,6 +7441,32 @@ namespace AITranslator
                 }
                 bool invert = pixelCount > 0
                     && (luminanceSum / pixelCount) < 128;
+                int loCut = 0, hiCut = 255;
+                if (museProfile && pixelCount > 0)
+                {
+                    int[] hist = new int[256];
+                    for (int y = 0; y < height; y++)
+                    {
+                        int row = y * stride;
+                        for (int x = 0; x < width; x++)
+                        {
+                            int i = row + x * 4;
+                            int g0 = (bytes[i] * 29 + bytes[i + 1] * 150
+                                + bytes[i + 2] * 77) >> 8;
+                            if (invert) g0 = 255 - g0;
+                            hist[g0]++;
+                        }
+                    }
+                    long loTarget = pixelCount * 2 / 100;
+                    long hiTarget = pixelCount * 98 / 100;
+                    long acc = 0;
+                    for (int v = 0; v < 256; v++)
+                    { acc += hist[v]; if (acc >= loTarget) { loCut = v; break; } }
+                    acc = 0;
+                    for (int v = 0; v < 256; v++)
+                    { acc += hist[v]; if (acc >= hiTarget) { hiCut = v; break; } }
+                    if (hiCut <= loCut) { loCut = 0; hiCut = 255; }
+                }
                 for (int y = 0; y < height; y++)
                 {
                     int row = y * stride;
@@ -6809,6 +7476,12 @@ namespace AITranslator
                         int gray = (bytes[i] * 29 + bytes[i + 1] * 150
                             + bytes[i + 2] * 77) >> 8;
                         if (invert) gray = 255 - gray;
+                        if (museProfile && hiCut > loCut)
+                        {
+                            gray = (gray - loCut) * 255 / (hiCut - loCut);
+                            if (gray < 0) gray = 0;
+                            if (gray > 255) gray = 255;
+                        }
                         bytes[i] = (byte)gray;
                         bytes[i + 1] = (byte)gray;
                         bytes[i + 2] = (byte)gray;
@@ -8090,6 +8763,64 @@ namespace AITranslator
             AddSettingsFull(lblPiperInfo);
             piperSettingControls.Add(lblPiperInfo);
 
+            AddSettingsFull(MakeSectionLabel("OCR 辨識（框選截圖）"));
+            cmbOcrEngine = new ComboBox();
+            cmbOcrEngine.DropDownStyle = ComboBoxStyle.DropDownList;
+            cmbOcrEngine.Font = UiFont(10.5f, false);
+            cmbOcrEngine.Dock = DockStyle.Fill;
+            cmbOcrEngine.Margin = new Padding(4, 4, 4, 4);
+            cmbOcrEngine.MinimumSize = new Size(0, 34);
+            cmbOcrEngine.DropDownWidth = 560;
+            cmbOcrEngine.Items.Add("Windows 內建 OCR（預設，免下載）");
+            cmbOcrEngine.Items.Add("PaddleOCR（PP-OCRv5 離線，中英日，需下載模型）");
+            cmbOcrEngine.SelectedIndexChanged += delegate
+            {
+                if (loadingUi) return;
+                settings.OcrEngine = cmbOcrEngine.SelectedIndex == 1 ? "PaddleOCR" : "Windows";
+                settings.Save();
+                RefreshOcrInfo();
+                SetStatus("OCR 引擎已改為 " + settings.OcrEngine + "，立即生效並寫入 INI。"
+                    + (settings.OcrEngine == "PaddleOCR" && !PaddleOcrService.IsInstalled
+                        ? "模型尚未下載，請點「下載 PaddleOCR」（放在程式同目錄 ocr/）；未下載前框選 OCR 會退回 Windows 內建。"
+                        : ""), false);
+            };
+            AddSettingsRow("OCR 引擎：", cmbOcrEngine);
+            AddSettingsFull(MakeLayoutLabel(
+                "PaddleOCR 模型與 ONNX Runtime 下載後放在與主程式同一個目錄的 ocr/ 子資料夾（同 Piper 語音包作法）；"
+                + "已存在會覆蓋重新下載。Muse 等 WebView 程式框選會在 Ctrl+C 快速嘗試後直接截圖 OCR。"
+                + "截圖只在記憶體辨識不存檔；模型未下載或辨識失敗時退回 Windows 內建 OCR。",
+                9.5f, false, Color.DarkSlateGray, 560));
+            btnDownloadPaddle = MakeLayoutButton("下載 PaddleOCR（模型約21MB + Runtime 約65MB）");
+            btnDownloadPaddle.MinimumSize = new Size(0, 48);
+            btnDownloadPaddle.Click += delegate
+            {
+                bool overwrite = PaddleOcrService.IsInstalled;
+                btnDownloadPaddle.Enabled = false;
+                SetStatus((overwrite ? "開始覆蓋重新下載 PaddleOCR" : "開始下載 PaddleOCR")
+                    + " 到程式同目錄 ocr/ …", false);
+                PaddleOcrService.DownloadAsync(
+                    delegate(int pct, string msg)
+                    {
+                        BeginInvoke(new Action(delegate
+                        {
+                            SetStatus(msg + "（" + pct + "%）", false);
+                            if (lblOcrInfo != null) lblOcrInfo.Text = msg + "（" + pct + "%）";
+                        }));
+                    },
+                    delegate(bool ok, string msg)
+                    {
+                        BeginInvoke(new Action(delegate
+                        {
+                            btnDownloadPaddle.Enabled = true;
+                            SetStatus(msg, !ok);
+                            RefreshOcrInfo();
+                        }));
+                    });
+            };
+            AddSettingsFull(btnDownloadPaddle);
+            lblOcrInfo = MakeLayoutLabel("", 9.5f, false, Color.DarkSlateGray, 560);
+            AddSettingsFull(lblOcrInfo);
+
             AddSettingsFull(MakeSectionLabel("翻譯引擎與金鑰"));
 
             cmbEngine = new ComboBox();
@@ -8370,6 +9101,44 @@ namespace AITranslator
                 lblPiperInfo.Text = PiperService.DescribeInstalled()
                     + (piperUpdateNotice.Length > 0 ? "；" + piperUpdateNotice : "");
             RefreshSettingsLayout();
+        }
+
+        private void RefreshOcrInfo()
+        {
+            if (lblOcrInfo != null)
+                lblOcrInfo.Text = PaddleOcrService.DescribeInstalled()
+                    + (ocrUpdateNotice.Length > 0 ? "；" + ocrUpdateNotice : "");
+            RefreshSettingsLayout();
+        }
+
+        // 啟動時若設定 PaddleOCR，背景檢查模型更新，只提示不自動下載。
+        private void CheckOcrUpdatesOnStartup()
+        {
+            if (ocrUpdateChecked) return;
+            ocrUpdateChecked = true;
+            if (Settings.NormalizeOcrEngine(settings.OcrEngine) != "PaddleOCR") return;
+            PaddleOcrService.CheckUpdatesAsync(delegate(string notice)
+            {
+                if (string.IsNullOrEmpty(notice)) return;
+                try
+                {
+                    BeginInvoke(new Action(delegate
+                    {
+                        ocrUpdateNotice = notice;
+                        RefreshOcrInfo();
+                        SetStatus(notice, false);
+                    }));
+                }
+                catch { }
+            });
+        }
+
+        private void SyncOcrUiFromSettings()
+        {
+            if (cmbOcrEngine != null)
+                cmbOcrEngine.SelectedIndex =
+                    Settings.NormalizeOcrEngine(settings.OcrEngine) == "PaddleOCR" ? 1 : 0;
+            RefreshOcrInfo();
         }
 
         // 每次程式執行時，若設定為 Piper 語音，背景檢查已下載語音包更新
@@ -8856,7 +9625,7 @@ namespace AITranslator
             }
             UpdateEngineFieldEnabled();
             loadingUi = true;
-            try { SyncPiperUiFromSettings(); } finally { loadingUi = false; }
+            try { SyncPiperUiFromSettings(); SyncOcrUiFromSettings(); } finally { loadingUi = false; }
             UpdateVoiceEngineFieldEnabled();
             ApplyVoiceSettingsToSpeech();
             if (voiceDropdownsLoaded) PopulateVoiceDropdowns(true);
