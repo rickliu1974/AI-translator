@@ -1,4 +1,4 @@
-﻿// AI-translator v3.6.51
+﻿// AI-translator v3.6.52
 // Windows 浮動視窗 + 剪貼簿監控：複製純文字即自動雙向翻譯，滑鼠旁 Hint 顯示，
 // 按 Esc 關閉 Hint 並把譯文放入剪貼簿（該次放入會被監控抑制，不會再次翻譯）。
 // 中文 -> 原稿翻譯（英文）+ 原稿內文 + 二次翻譯（英文再翻回中文）+ 日文翻譯；外語 -> 繁體中文。
@@ -60,6 +60,32 @@
 // (2) OCR status=-2：WinRT op 為 COM 物件，反射取不到
 // Status/GetResults，改以 System.Runtime.WindowsRuntime
 // WindowsRuntimeSystemExtensions.AsTask<OcrResult> 轉 Task 等待取結果。
+// v3.6.52 框選 UIA 策略強化（借鑑 franklai-rise/InstantTranslate
+// 之 Edge UIA 取詞作法概念，該專案 MIT License，Copyright (c) 2026
+// Frank Lai；本版僅借鑑概念自行實作，未複製其程式碼）：
+// (1) 選區節點多路徑：焦點元素先驗證屬框選視窗（同 PID 或根視窗
+// 相同，PDF renderer 不同 PID 時以根視窗歸屬判定）才讀，避免讀錯
+// 程式；祖先深度 12->32（Chromium PDF 文件節點常在深層）；密碼
+// 欄位跳過；失效節點不中斷後續路徑。
+// (2) Edge/PDF 可見文件優先搜尋：深搜改以 IsOffscreen=false
+// TreeWalker + CacheRequest（只快取幾何/型別/密碼旗標，不快取
+// 名稱與內文）有界遍歷（上限 256 節點），含框選點的 Document/
+// TextPattern 節點優先、可見次之，離屏分支不展開，避免 PDF
+// 數百離屏頁耗盡預算只試文件順序前段節點。
+// (3) Edge 無障礙啟用恢復：msedge 框選且 UIA 讀不到時，以
+// SPI_SETSCREENREADER 短脈衝（100ms，原本已開啟則不動、結束
+// 還原原狀態）喚醒休眠的 renderer 無障礙樹後以全新節點重讀；
+// 按視窗限頻（一般 15 秒內不重複、失敗恢復冷卻 250ms、最多
+// 追蹤 64 視窗），捲動/縮放/渲染節點更換後仍可恢復。
+// (4) 取詞逾時取消底層讀取：每次 UIA 嘗試在專屬背景執行緒
+// （MTA + CoEnableCallCancellation）執行，逾時（800ms）以
+// CoCancelCall 取消底層 COM 呼叫且不阻塞後續策略；同時最多
+// 2 個實體讀取、同目標程序單飛，逾時不釋放名額（實體讀取
+// 真正結束才釋放），壞掉的 provider 不會耗盡執行緒。
+// (5) 失敗限頻/退避：同視窗深搜空結果 1 秒內不重複全樹遍歷
+// （diag deep-throttled），避免連續框選反覆付出數百 ms。
+// 五策略順序（Ctrl+C 優先->UIA->原生->WM_COPY->OCR）與 log
+// 格式不變，log 只記長度/diag 不記內容。
 // 錯誤 Log（v3.6.50）：程式（未處理例外/hook/熱鍵/剪貼簿/INI/覆蓋層/
 // Hint 等）、翻譯（引擎請求失敗/429/404/金鑰/網路）、語音（Windows
 // 語音/Piper 下載/執行/播放）發生任何錯誤時，一併寫入
@@ -149,9 +175,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("AI-translator")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
-[assembly: AssemblyVersion("3.6.51.0")]
-[assembly: AssemblyFileVersion("3.6.51.0")]
-[assembly: AssemblyInformationalVersion("3.6.51")]
+[assembly: AssemblyVersion("3.6.52.0")]
+[assembly: AssemblyFileVersion("3.6.52.0")]
+[assembly: AssemblyInformationalVersion("3.6.52")]
 
 namespace AITranslator
 {
@@ -876,7 +902,7 @@ namespace AITranslator
             builder.AppendLine("; 注意：API Key 以 Windows DPAPI 加密保存在本檔（綁同一使用者與電腦，換電腦需重新填寫），仍請勿分享。");
             builder.AppendLine();
             builder.AppendLine("[Meta]");
-            builder.AppendLine("Version=3.6.51");
+            builder.AppendLine("Version=3.6.52");
             builder.AppendLine();
             builder.AppendLine("[General]");
             builder.AppendLine("AutoStart=" + AutoStart.ToString().ToLowerInvariant());
@@ -1132,7 +1158,7 @@ namespace AITranslator
             request.Timeout = timeoutMs;
             request.ContentType = "application/json; charset=utf-8";
             request.ContentLength = bytes.Length;
-            request.UserAgent = "AI-translator/3.6.51";
+            request.UserAgent = "AI-translator/3.6.52";
             if (headers != null)
                 foreach (KeyValuePair<string, string> header in headers)
                     request.Headers[header.Key] = header.Value;
@@ -1197,7 +1223,7 @@ namespace AITranslator
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
             request.Method = "GET";
             request.Timeout = timeoutMs;
-            request.UserAgent = "AI-translator/3.6.51";
+            request.UserAgent = "AI-translator/3.6.52";
             using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
             using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
             {
@@ -2032,7 +2058,7 @@ namespace AITranslator
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = "HEAD";
-            req.UserAgent = "AI-translator/3.6.51";
+            req.UserAgent = "AI-translator/3.6.52";
             req.Timeout = 20000;
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
             {
@@ -2165,7 +2191,7 @@ namespace AITranslator
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent = "AI-translator/3.6.51";
+            req.UserAgent = "AI-translator/3.6.52";
             req.Timeout = 60000;
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
             using (Stream input = resp.GetResponseStream())
@@ -4399,6 +4425,7 @@ namespace AITranslator
         private const int HTCLIENT = 1;
         private const uint LLMHF_INJECTED = 0x00000001;
         private const uint GA_ROOT = 2;
+        private const uint GA_ROOTOWNER = 3; // v3.6.52 UIA 焦點歸屬判定
         private const uint GW_HWNDNEXT = 2;
         private const uint SMTO_ABORTIFHUNG = 0x0002;
         private const int SM_CXDOUBLECLK = 36;
@@ -6836,68 +6863,522 @@ namespace AITranslator
             SetStatus(message, true);
         }
 
-        // UIA 備援多路徑讀取（v3.6.41 起，v3.6.48 改在 Ctrl+C 優先失敗後）：焦點/按下點/放開點元素與祖先（Control+Raw）、
-        // 前景根元素搜尋所有 TextPattern 元素（喚醒 Chromium/Electron UIA 樹）。
-        // deepSearch=false（第一次嘗試，v3.6.47 快速路徑）：只查焦點/
-        // 放開點/按下點元素與祖先，不做根元素 FindAll 全樹搜尋
-        // （log 顯示 attempt1 含 FindAll 耗時 527ms 且 len=0，拖慢
-        // 後續策略）；deepSearch=true（第二次）才 FindAll 搜尋。
-        private static string TryGetSelectedTextViaUia(Point downPoint, Point upPoint, IntPtr rootHwnd, bool deepSearch, out string diag)
+        // ---------- UIA 備援（v3.6.52 強化） ----------
+        // 借鑑 franklai-rise/InstantTranslate（MIT License，
+        // Copyright (c) 2026 Frank Lai）Edge UIA 取詞作法概念，
+        // 自行實作、未複製其程式碼：選區節點多路徑搜尋、Edge PDF
+        // 可見文件優先、無障礙啟用恢復限頻、逾時取消底層 COM
+        // 讀取、實體讀取名額上限。五策略順序與 log 格式不變。
+        private const int UiaMaxAncestorDepth = 32;
+        private const int UiaMaxDocumentNodes = 256;
+        private const int UiaMaxTextLength = 20000;
+        private const int UiaAttemptTimeoutMs = 800;
+        private const int UiaMaxConcurrentReads = 2;
+        private static readonly Semaphore UiaReadSlots =
+            new Semaphore(UiaMaxConcurrentReads, UiaMaxConcurrentReads);
+        private static readonly object UiaGateLock = new object();
+        private static readonly System.Collections.Generic.HashSet<uint>
+            UiaActiveTargetPids = new System.Collections.Generic.HashSet<uint>();
+        // Edge 啟用限頻：key=pid|hwnd，value=上次啟用 TickCount
+        private static readonly Dictionary<string, int> EdgeActivationGate =
+            new Dictionary<string, int>();
+        private static readonly object EdgeActivationLock = new object();
+        // 深搜退避：key=hwnd，value=上次深搜空結果 TickCount
+        private static readonly Dictionary<long, int> UiaDeepEmptyGate =
+            new Dictionary<long, int>();
+
+        [DllImport("ole32.dll")]
+        private static extern int CoInitializeEx(IntPtr reserved, uint coInit);
+        [DllImport("ole32.dll")]
+        private static extern void CoUninitialize();
+        [DllImport("ole32.dll")]
+        private static extern int CoEnableCallCancellation(IntPtr reserved);
+        [DllImport("ole32.dll")]
+        private static extern int CoDisableCallCancellation(IntPtr reserved);
+        [DllImport("ole32.dll")]
+        private static extern int CoCancelCall(uint threadId, uint timeoutSeconds);
+        [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW",
+            SetLastError = true)]
+        private static extern bool SystemParametersInfoGetScreenReader(
+            uint uiAction, uint uiParam, ref int pvParam, uint fWinIni);
+        [DllImport("user32.dll", EntryPoint = "SystemParametersInfoW",
+            SetLastError = true)]
+        private static extern bool SystemParametersInfoSetScreenReader(
+            uint uiAction, uint uiParam, IntPtr pvParam, uint fWinIni);
+
+        // UIA 嘗試包裝（逾時取消底層讀取）：專屬背景執行緒跑實體
+        // 讀取，呼叫端最多等 UiaAttemptTimeoutMs；逾時以
+        // CoCancelCall 取消該執行緒的 COM 呼叫並立即回傳（diag
+        // 記 uia-timeout），後續原生/WM_COPY/OCR 不被卡住。
+        // 名額（同時最多 2、同目標程序單飛）由實體執行緒結束時
+        // 才釋放，逾時不釋放，避免壞 provider 累積執行緒。
+        private static string TryGetSelectedTextViaUia(Point downPoint,
+            Point upPoint, IntPtr rootHwnd, bool deepSearch, out string diag)
         {
-            diag = "";
-            var tried = new System.Collections.Generic.HashSet<int>();
-            string t;
-            try { t = SelectedTextOfAncestors(AutomationElement.FocusedElement, tried, ref diag); if(!string.IsNullOrWhiteSpace(t)) return t; } catch(Exception ex){ diag += "focusEx="+ex.GetType().Name+" "; }
-            foreach (Point pt in new Point[]{upPoint, downPoint})
+            uint targetPid = ProcessIdOf(rootHwnd);
+            lock (UiaGateLock)
             {
-                try { var el = AutomationElement.FromPoint(new System.Windows.Point(pt.X, pt.Y));
-                      t = SelectedTextOfAncestors(el, tried, ref diag); if(!string.IsNullOrWhiteSpace(t)) return t; }
-                catch(Exception ex){ diag += "fromPointEx="+ex.GetType().Name+" "; }
+                if (targetPid != 0 && UiaActiveTargetPids.Contains(targetPid))
+                { diag = "uia-busy same-target "; return null; }
             }
-            if (!deepSearch) { diag += "fast-path "; if (diag.Length==0) diag="no-selection"; return null; }
-            // 根元素全樹搜尋 TextPattern（Chromium/Electron 選取常在 document 子元素）
-            try {
-                AutomationElement root = rootHwnd!=IntPtr.Zero ? AutomationElement.FromHandle(rootHwnd) : null;
-                if (root != null) {
-                    t = SelectedTextOfAncestors(root, tried, ref diag); if(!string.IsNullOrWhiteSpace(t)) return t;
-                    var cond = new PropertyCondition(AutomationElement.IsTextPatternAvailableProperty, true);
-                    AutomationElementCollection all = root.FindAll(TreeScope.Descendants, cond);
-                    diag += "textPatternElems=" + (all==null?0:all.Count) + " ";
-                    if (all != null) for(int i=0;i<all.Count && i<200;i++){ t=SelectedTextOf(all[i], ref diag); if(!string.IsNullOrWhiteSpace(t)) return t; }
-                } else diag += "root=null ";
-            } catch(Exception ex){ diag += "rootSearchEx="+ex.GetType().Name+" "; }
-            if (diag.Length==0) diag="no-selection";
+            if (!UiaReadSlots.WaitOne(0))
+            { diag = "uia-busy slots-full "; return null; }
+            lock (UiaGateLock)
+            {
+                if (targetPid != 0) UiaActiveTargetPids.Add(targetPid);
+            }
+            string result = null;
+            string innerDiag = "";
+            uint workerThreadId = 0;
+            ManualResetEventSlim done = new ManualResetEventSlim(false);
+            Thread worker = new Thread((ThreadStart)delegate
+            {
+                bool comInit = false;
+                bool cancelEnabled = false;
+                try
+                {
+                    workerThreadId = GetCurrentThreadId();
+                    comInit = CoInitializeEx(IntPtr.Zero, 0x0) >= 0; // MTA
+                    if (comInit)
+                        cancelEnabled =
+                            CoEnableCallCancellation(IntPtr.Zero) >= 0;
+                    result = TryGetSelectedTextViaUiaCore(downPoint, upPoint,
+                        rootHwnd, deepSearch, out innerDiag);
+                }
+                catch (Exception ex)
+                { innerDiag = "uia-worker-ex=" + ex.GetType().Name + " "; }
+                finally
+                {
+                    if (cancelEnabled)
+                    { try { CoDisableCallCancellation(IntPtr.Zero); } catch { } }
+                    if (comInit)
+                    { try { CoUninitialize(); } catch { } }
+                    lock (UiaGateLock)
+                    {
+                        if (targetPid != 0)
+                            UiaActiveTargetPids.Remove(targetPid);
+                    }
+                    try { UiaReadSlots.Release(); } catch { }
+                    done.Set();
+                }
+            });
+            worker.IsBackground = true;
+            worker.Name = "AI-translator.UIAutomationRead";
+            try { worker.Start(); }
+            catch (Exception ex)
+            {
+                lock (UiaGateLock)
+                {
+                    if (targetPid != 0) UiaActiveTargetPids.Remove(targetPid);
+                }
+                try { UiaReadSlots.Release(); } catch { }
+                diag = "uia-start-ex=" + ex.GetType().Name + " ";
+                return null;
+            }
+            if (done.Wait(UiaAttemptTimeoutMs))
+            {
+                diag = innerDiag;
+                return result;
+            }
+            // 逾時：取消底層 COM 呼叫，不等實體讀取結束。
+            if (workerThreadId != 0)
+            { try { CoCancelCall(workerThreadId, 0); } catch { } }
+            diag = "uia-timeout ms=" + UiaAttemptTimeoutMs + " ";
             return null;
         }
-        private static string SelectedTextOfAncestors(AutomationElement element, System.Collections.Generic.HashSet<int> tried, ref string diag)
+
+        // Edge 無障礙啟用恢復：Edge 未偵測到輔助科技時 renderer
+        // 無障礙樹休眠，UIA 常 len=0。短脈衝 SPI_SETSCREENREADER
+        // （100ms）喚醒後還原原狀態；原本已開啟（真螢幕閱讀器
+        // 使用中）則不動。按視窗限頻：一般啟用 15 秒內不重複，
+        // 失敗後恢復（refresh）冷卻 250ms，最多追蹤 64 視窗。
+        // 只對 msedge 執行。回傳 true=本次有送脈衝，呼叫端應以
+        // 全新節點重讀（捲動/縮放後舊節點可能已失效）。
+        private static bool TryActivateEdgeAccessibility(IntPtr rootHwnd,
+            bool refresh, ref string diag)
         {
-            foreach (TreeWalker walker in new TreeWalker[]{TreeWalker.ControlViewWalker, TreeWalker.RawViewWalker})
+            try
+            {
+                if (rootHwnd == IntPtr.Zero) return false;
+                if (!string.Equals(ProcessNameOf(rootHwnd), "msedge",
+                        StringComparison.OrdinalIgnoreCase))
+                    return false;
+                if (!Monitor.TryEnter(EdgeActivationLock))
+                { diag += "edge-activate-busy "; return false; }
+                try
+                {
+                    uint pid = ProcessIdOf(rootHwnd);
+                    string key = pid + "|" + rootHwnd.ToInt64();
+                    int now = Environment.TickCount;
+                    int cooldown = refresh ? 250 : 15000;
+                    int last;
+                    if (EdgeActivationGate.TryGetValue(key, out last)
+                        && now - last >= 0 && now - last < cooldown)
+                    { diag += "edge-activate-throttled "; return false; }
+                    const uint SPI_GETSCREENREADER = 0x0046;
+                    const uint SPI_SETSCREENREADER = 0x0047;
+                    const uint SPIF_SENDCHANGE = 0x0002;
+                    int original = 0;
+                    if (!SystemParametersInfoGetScreenReader(
+                            SPI_GETSCREENREADER, 0, ref original, 0))
+                    { diag += "edge-activate-get-failed "; return false; }
+                    if (original != 0)
+                    { diag += "edge-activate-sr-already-on "; return false; }
+                    if (EdgeActivationGate.Count >= 64
+                        && !EdgeActivationGate.ContainsKey(key))
+                    {
+                        string oldestKey = null; int oldest = int.MaxValue;
+                        foreach (KeyValuePair<string, int> kv
+                            in EdgeActivationGate)
+                            if (kv.Value < oldest)
+                            { oldest = kv.Value; oldestKey = kv.Key; }
+                        if (oldestKey != null)
+                            EdgeActivationGate.Remove(oldestKey);
+                    }
+                    EdgeActivationGate[key] = now;
+                    if (!SystemParametersInfoSetScreenReader(
+                            SPI_SETSCREENREADER, 1, IntPtr.Zero,
+                            SPIF_SENDCHANGE))
+                    { diag += "edge-activate-set-failed "; return false; }
+                    try { Thread.Sleep(100); }
+                    finally
+                    {
+                        SystemParametersInfoSetScreenReader(
+                            SPI_SETSCREENREADER, 0, IntPtr.Zero,
+                            SPIF_SENDCHANGE);
+                    }
+                    diag += refresh ? "edge-activate-refresh "
+                                    : "edge-activate ";
+                    return true;
+                }
+                finally { Monitor.Exit(EdgeActivationLock); }
+            }
+            catch (Exception ex)
+            { diag += "edge-activate-ex=" + ex.GetType().Name + " "; return false; }
+        }
+
+        // UIA 多路徑讀取本體：焦點（先驗證歸屬）/放開點/按下點
+        // 元素與祖先（深度 32）；deepSearch 時再做可見文件優先
+        // 有界搜尋。Edge 讀不到時啟用恢復後以全新節點重讀一次。
+        private static string TryGetSelectedTextViaUiaCore(Point downPoint,
+            Point upPoint, IntPtr rootHwnd, bool deepSearch, out string diag)
+        {
+            diag = "";
+            TryActivateEdgeAccessibility(rootHwnd, false, ref diag);
+            string t = TryGetSelectedTextViaUiaOnce(downPoint, upPoint,
+                rootHwnd, deepSearch, ref diag);
+            if (!string.IsNullOrWhiteSpace(t)) return t;
+            // 失敗恢復：限頻脈衝喚醒後不重用任何舊節點/範圍重讀。
+            if (TryActivateEdgeAccessibility(rootHwnd, true, ref diag))
+            {
+                t = TryGetSelectedTextViaUiaOnce(downPoint, upPoint,
+                    rootHwnd, deepSearch, ref diag);
+                if (!string.IsNullOrWhiteSpace(t)) return t;
+            }
+            if (diag.Length == 0) diag = "no-selection";
+            return null;
+        }
+
+        private static string TryGetSelectedTextViaUiaOnce(Point downPoint,
+            Point upPoint, IntPtr rootHwnd, bool deepSearch, ref string diag)
+        {
+            var tried = new System.Collections.Generic.HashSet<int>();
+            string t;
+            // 焦點元素：驗證屬框選視窗才讀（同 PID，或根視窗相同
+            // ——PDF renderer 可能不同 PID；無具體根視窗證據且同
+            // PID 時接受，Chromium 焦點節點常無 NativeWindowHandle）。
+            try
+            {
+                AutomationElement focused = AutomationElement.FocusedElement;
+                if (focused != null && IsFocusedInTargetWindow(focused,
+                        rootHwnd, ref diag))
+                {
+                    t = SelectedTextOfAncestors(focused, tried, ref diag);
+                    if (!string.IsNullOrWhiteSpace(t)) return t;
+                }
+            }
+            catch (Exception ex)
+            { diag += "focusEx=" + ex.GetType().Name + " "; }
+            foreach (Point pt in new Point[] { upPoint, downPoint })
+            {
+                try
+                {
+                    var el = AutomationElement.FromPoint(
+                        new System.Windows.Point(pt.X, pt.Y));
+                    t = SelectedTextOfAncestors(el, tried, ref diag);
+                    if (!string.IsNullOrWhiteSpace(t)) return t;
+                }
+                catch (Exception ex)
+                { diag += "fromPointEx=" + ex.GetType().Name + " "; }
+            }
+            if (!deepSearch)
+            { diag += "fast-path "; return null; }
+            // 深搜退避：同視窗 1 秒內深搜空結果不重複遍歷。
+            long gateKey = rootHwnd.ToInt64();
+            lock (UiaGateLock)
+            {
+                int lastEmpty;
+                if (gateKey != 0 && UiaDeepEmptyGate.TryGetValue(
+                        gateKey, out lastEmpty)
+                    && Environment.TickCount - lastEmpty >= 0
+                    && Environment.TickCount - lastEmpty < 1000)
+                { diag += "deep-throttled "; return null; }
+            }
+            t = TryGetSelectedTextFromVisibleDocuments(downPoint, upPoint,
+                rootHwnd, tried, ref diag);
+            if (!string.IsNullOrWhiteSpace(t)) return t;
+            lock (UiaGateLock)
+            {
+                if (UiaDeepEmptyGate.Count >= 64
+                    && !UiaDeepEmptyGate.ContainsKey(gateKey))
+                    UiaDeepEmptyGate.Clear();
+                if (gateKey != 0)
+                    UiaDeepEmptyGate[gateKey] = Environment.TickCount;
+            }
+            return null;
+        }
+
+        private static bool IsFocusedInTargetWindow(
+            AutomationElement focused, IntPtr rootHwnd, ref string diag)
+        {
+            try
+            {
+                uint rootPid = ProcessIdOf(rootHwnd);
+                int focusedPid = 0;
+                try { focusedPid = focused.Current.ProcessId; } catch { }
+                IntPtr focusedRoot = RootOwnerOfElement(focused);
+                IntPtr expectedRoot = rootHwnd == IntPtr.Zero
+                    ? IntPtr.Zero : GetAncestor(rootHwnd, GA_ROOTOWNER);
+                if (expectedRoot == IntPtr.Zero) expectedRoot = rootHwnd;
+                if (expectedRoot != IntPtr.Zero
+                    && focusedRoot == expectedRoot)
+                    return true;
+                if (rootPid != 0 && focusedPid == (int)rootPid)
+                {
+                    // 同程序但具體根視窗證明屬另一頂層視窗則拒絕。
+                    if (expectedRoot != IntPtr.Zero
+                        && focusedRoot != IntPtr.Zero
+                        && focusedRoot != expectedRoot)
+                    { diag += "focusSkip=other-window "; return false; }
+                    return true;
+                }
+                diag += "focusSkip=pid-mismatch ";
+                return false;
+            }
+            catch (Exception ex)
+            { diag += "focusCheckEx=" + ex.GetType().Name + " "; return false; }
+        }
+
+        private static IntPtr RootOwnerOfElement(AutomationElement element)
+        {
+            AutomationElement el = element;
+            for (int depth = 0; el != null
+                    && depth < UiaMaxAncestorDepth; depth++)
+            {
+                try
+                {
+                    IntPtr hwnd = new IntPtr(el.Current.NativeWindowHandle);
+                    if (hwnd != IntPtr.Zero)
+                    {
+                        IntPtr owner = GetAncestor(hwnd, GA_ROOTOWNER);
+                        return owner != IntPtr.Zero ? owner
+                            : GetAncestor(hwnd, GA_ROOT);
+                    }
+                    el = TreeWalker.RawViewWalker.GetParent(el);
+                }
+                catch { return IntPtr.Zero; }
+            }
+            return IntPtr.Zero;
+        }
+
+        // 可見文件優先搜尋（Edge PDF）：IsOffscreen=false
+        // TreeWalker 在 provider 端先濾掉離屏頁，CacheRequest 只
+        // 快取幾何/型別/密碼/離屏旗標（不快取名稱與內文）；
+        // 有界遍歷上限 256 節點，候選依「含框選點 > 可見 >
+        // 離屏但含點」排序後逐一讀選取，失效節點跳過不中斷。
+        private static string TryGetSelectedTextFromVisibleDocuments(
+            Point downPoint, Point upPoint, IntPtr rootHwnd,
+            System.Collections.Generic.HashSet<int> tried, ref string diag)
+        {
+            try
+            {
+                AutomationElement root = rootHwnd != IntPtr.Zero
+                    ? AutomationElement.FromHandle(rootHwnd) : null;
+                if (root == null) { diag += "root=null "; return null; }
+                string t = SelectedTextOfAncestors(root, tried, ref diag);
+                if (!string.IsNullOrWhiteSpace(t)) return t;
+                Point mid = new Point((downPoint.X + upPoint.X) / 2,
+                    (downPoint.Y + upPoint.Y) / 2);
+                TreeWalker visibleWalker = new TreeWalker(
+                    new PropertyCondition(
+                        AutomationElement.IsOffscreenProperty, false));
+                CacheRequest cache = new CacheRequest();
+                cache.TreeScope = TreeScope.Element;
+                cache.Add(AutomationElement.ControlTypeProperty);
+                cache.Add(AutomationElement.IsOffscreenProperty);
+                cache.Add(AutomationElement.BoundingRectangleProperty);
+                cache.Add(AutomationElement.IsPasswordProperty);
+                cache.Add(AutomationElement.IsTextPatternAvailableProperty);
+                // 候選：rank 0=含框選點，1=可見，2=離屏但含點
+                List<KeyValuePair<int, AutomationElement>> candidates =
+                    new List<KeyValuePair<int, AutomationElement>>();
+                Queue<KeyValuePair<AutomationElement, int>> pending =
+                    new Queue<KeyValuePair<AutomationElement, int>>();
+                pending.Enqueue(new KeyValuePair<AutomationElement, int>(
+                    root, 0));
+                int examined = 0;
+                while (pending.Count > 0
+                    && examined < UiaMaxDocumentNodes)
+                {
+                    KeyValuePair<AutomationElement, int> item =
+                        pending.Dequeue();
+                    AutomationElement el = item.Key;
+                    int depth = item.Value;
+                    if (depth >= UiaMaxAncestorDepth) continue;
+                    examined++;
+                    bool isDocument = false, isOffscreen = false;
+                    bool hasTextPattern = false, isPassword = false;
+                    System.Windows.Rect rect = System.Windows.Rect.Empty;
+                    try
+                    {
+                        AutomationElement.AutomationElementInformation info =
+                            object.ReferenceEquals(el, root)
+                                ? el.Current : el.Cached;
+                        isDocument = info.ControlType
+                            == ControlType.Document;
+                        isOffscreen = info.IsOffscreen;
+                        isPassword = info.IsPassword;
+                        rect = info.BoundingRectangle;
+                        object tp = object.ReferenceEquals(el, root)
+                            ? el.GetCurrentPropertyValue(
+                                AutomationElement.IsTextPatternAvailableProperty)
+                            : el.GetCachedPropertyValue(
+                                AutomationElement.IsTextPatternAvailableProperty);
+                        hasTextPattern = tp is bool && (bool)tp;
+                    }
+                    catch { continue; } // 失效節點跳過，不中斷搜尋
+                    if (isPassword) continue;
+                    bool containsPoint =
+                        (!rect.IsEmpty && rect.Contains(mid.X, mid.Y))
+                        || (!rect.IsEmpty && rect.Contains(upPoint.X, upPoint.Y))
+                        || (!rect.IsEmpty && rect.Contains(downPoint.X, downPoint.Y));
+                    if ((isDocument || hasTextPattern)
+                        && (!isOffscreen || containsPoint)
+                        && !object.ReferenceEquals(el, root))
+                    {
+                        int rank = containsPoint ? 0
+                            : (isOffscreen ? 2 : 1);
+                        candidates.Add(
+                            new KeyValuePair<int, AutomationElement>(
+                                rank, el));
+                    }
+                    if (isOffscreen && !containsPoint) continue;
+                    // 展開可見子節點（provider 端已濾離屏）
+                    try
+                    {
+                        AutomationElement child =
+                            visibleWalker.GetFirstChild(el, cache);
+                        while (child != null
+                            && examined + pending.Count
+                                < UiaMaxDocumentNodes)
+                        {
+                            pending.Enqueue(
+                                new KeyValuePair<AutomationElement, int>(
+                                    child, depth + 1));
+                            try
+                            {
+                                child = visibleWalker.GetNextSibling(
+                                    child, cache);
+                            }
+                            catch { break; }
+                        }
+                    }
+                    catch { /* 子樹失效，繼續其他分支 */ }
+                }
+                diag += "visibleDocNodes=" + examined
+                    + " textPatternElems=" + candidates.Count + " ";
+                candidates.Sort(delegate(
+                    KeyValuePair<int, AutomationElement> a,
+                    KeyValuePair<int, AutomationElement> b)
+                { return a.Key.CompareTo(b.Key); });
+                foreach (KeyValuePair<int, AutomationElement> cand
+                    in candidates)
+                {
+                    int key = 0;
+                    try { key = cand.Value.GetHashCode(); } catch { }
+                    if (key != 0 && !tried.Add(key)) continue;
+                    t = SelectedTextOf(cand.Value, ref diag);
+                    if (!string.IsNullOrWhiteSpace(t)) return t;
+                }
+            }
+            catch (Exception ex)
+            { diag += "rootSearchEx=" + ex.GetType().Name + " "; }
+            return null;
+        }
+
+        private static string SelectedTextOfAncestors(
+            AutomationElement element,
+            System.Collections.Generic.HashSet<int> tried, ref string diag)
+        {
+            foreach (TreeWalker walker in new TreeWalker[] {
+                TreeWalker.ControlViewWalker, TreeWalker.RawViewWalker })
             {
                 AutomationElement el = element;
-                for(int depth=0; el!=null && depth<12; depth++)
+                for (int depth = 0; el != null
+                        && depth < UiaMaxAncestorDepth; depth++)
                 {
-                    int key=0; try{ key=el.GetHashCode(); }catch{}
-                    if(key==0 || tried.Add(key)){ string t=SelectedTextOf(el, ref diag); if(!string.IsNullOrWhiteSpace(t)) return t; }
-                    try{ el=walker.GetParent(el); }catch{ break; }
+                    int key = 0;
+                    try { key = el.GetHashCode(); } catch { }
+                    if (key == 0 || tried.Add(key))
+                    {
+                        string t = SelectedTextOf(el, ref diag);
+                        if (!string.IsNullOrWhiteSpace(t)) return t;
+                    }
+                    try { el = walker.GetParent(el); }
+                    catch { break; } // 失效節點：換另一 walker 路徑
                 }
             }
             return null;
         }
-        private static string SelectedTextOf(AutomationElement element, ref string diag)
+
+        private static string SelectedTextOf(AutomationElement element,
+            ref string diag)
         {
             if (element == null) return null;
-            try{
+            try
+            {
+                try
+                {
+                    if (element.Current.IsPassword) return null;
+                }
+                catch { /* 屬性讀不到不阻擋選取讀取 */ }
                 object patternObject;
-                if (!element.TryGetCurrentPattern(TextPattern.Pattern, out patternObject)) return null;
+                if (!element.TryGetCurrentPattern(TextPattern.Pattern,
+                        out patternObject))
+                    return null;
                 TextPattern textPattern = patternObject as TextPattern;
                 if (textPattern == null) return null;
                 TextPatternRange[] ranges = textPattern.GetSelection();
                 if (ranges == null || ranges.Length == 0) return null;
                 StringBuilder builder = new StringBuilder();
-                foreach (TextPatternRange range in ranges){ string part=range.GetText(-1); if(!string.IsNullOrEmpty(part)){ if(builder.Length>0)builder.Append("\n"); builder.Append(part);} }
-                if(builder.Length>0 && string.IsNullOrWhiteSpace(builder.ToString())) return null;
-                return builder.Length>0?builder.ToString():null;
-            }catch(Exception ex){ diag += "selEx="+ex.GetType().Name+" "; return null; }
+                foreach (TextPatternRange range in ranges)
+                {
+                    int remaining = UiaMaxTextLength - builder.Length;
+                    if (remaining <= 0) break;
+                    string part = range.GetText(remaining);
+                    if (!string.IsNullOrEmpty(part))
+                    {
+                        if (builder.Length > 0) builder.Append("\n");
+                        builder.Append(part);
+                    }
+                }
+                if (builder.Length > 0
+                    && string.IsNullOrWhiteSpace(builder.ToString()))
+                    return null;
+                return builder.Length > 0 ? builder.ToString() : null;
+            }
+            catch (Exception ex)
+            { diag += "selEx=" + ex.GetType().Name + " "; return null; }
         }
 
         private Font UiFont(float size, bool bold)
