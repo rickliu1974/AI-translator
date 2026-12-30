@@ -1,4 +1,6 @@
-﻿// AI-translator v3.6.53
+﻿// AI-translator v3.6.54
+// v3.6.54 PaddleOCR 下載修復：解壓改 .NET ZipArchive（原 Shell COM 對
+// .part 副檔名不認 zip 回 E_FAIL），逐步 log 與中文步驟錯誤、重試。
 // v3.6.53 PaddleOCR 升級：OCR 引擎可選 Windows 內建（預設）/PaddleOCR
 // （PP-OCRv5 mobile+ONNX Runtime 下載至 ocr/，同 Piper 作法）；Muse.Root
 // 等 WebView 程式框選 Ctrl+C 快速嘗試後直達截圖 OCR，跳過慢速失敗路徑。
@@ -161,6 +163,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Globalization;
 using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Speech.Synthesis;
 using System.Reflection;
@@ -182,9 +185,9 @@ using Microsoft.Win32;
 [assembly: AssemblyCopyright("AI-translator")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
-[assembly: AssemblyVersion("3.6.53.0")]
-[assembly: AssemblyFileVersion("3.6.53.0")]
-[assembly: AssemblyInformationalVersion("3.6.53")]
+[assembly: AssemblyVersion("3.6.54.0")]
+[assembly: AssemblyFileVersion("3.6.54.0")]
+[assembly: AssemblyInformationalVersion("3.6.54")]
 
 namespace AITranslator
 {
@@ -264,6 +267,8 @@ namespace AITranslator
             }
             catch { return false; }
         }
+
+        public static void Info(string message) { WriteRaw("INFO " + OneLine(message ?? "")); }
 
         // category: program / translation / voice / selection
         public static void Error(string category, string message)
@@ -1180,7 +1185,7 @@ namespace AITranslator
             request.Timeout = timeoutMs;
             request.ContentType = "application/json; charset=utf-8";
             request.ContentLength = bytes.Length;
-            request.UserAgent = "AI-translator/3.6.53";
+            request.UserAgent = "AI-translator/3.6.54";
             if (headers != null)
                 foreach (KeyValuePair<string, string> header in headers)
                     request.Headers[header.Key] = header.Value;
@@ -1245,7 +1250,7 @@ namespace AITranslator
             HttpWebRequest request = (HttpWebRequest)WebRequest.Create(url);
             request.Method = "GET";
             request.Timeout = timeoutMs;
-            request.UserAgent = "AI-translator/3.6.53";
+            request.UserAgent = "AI-translator/3.6.54";
             using (HttpWebResponse response = (HttpWebResponse)request.GetResponse())
             using (StreamReader reader = new StreamReader(response.GetResponseStream(), Encoding.UTF8))
             {
@@ -2080,7 +2085,7 @@ namespace AITranslator
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
             req.Method = "HEAD";
-            req.UserAgent = "AI-translator/3.6.53";
+            req.UserAgent = "AI-translator/3.6.54";
             req.Timeout = 20000;
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
             {
@@ -2213,7 +2218,7 @@ namespace AITranslator
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent = "AI-translator/3.6.53";
+            req.UserAgent = "AI-translator/3.6.54";
             req.Timeout = 60000;
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
             using (Stream input = resp.GetResponseStream())
@@ -2312,7 +2317,7 @@ namespace AITranslator
         {
             ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
             HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
-            req.Method = "HEAD"; req.UserAgent = "AI-translator/3.6.53"; req.Timeout = 20000;
+            req.Method = "HEAD"; req.UserAgent = "AI-translator/3.6.54"; req.Timeout = 20000;
             using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 return resp.ContentLength;
         }
@@ -2345,6 +2350,7 @@ namespace AITranslator
         {
             ThreadPool.QueueUserWorkItem(delegate
             {
+                string step = "建立 ocr 資料夾";
                 try
                 {
                     Directory.CreateDirectory(OcrDir);
@@ -2352,11 +2358,11 @@ namespace AITranslator
                     string tag = overwrite ? "覆蓋重新下載 " : "下載 ";
                     // 1) ONNX Runtime 原生 zip（約65MB）解壓取 onnxruntime.dll
                     string zip = Path.Combine(OcrDir, "onnxruntime-win-x64.zip.part");
-                    DownloadFile(OrtZipUrl, zip, delegate(int pct)
+                    step = "下載 ONNX Runtime"; AppLog.Info("paddle-step " + step); DownloadFile(OrtZipUrl, zip, delegate(int pct)
                     { if (progress != null) progress(pct * 55 / 100, tag + "ONNX Runtime " + pct + "%…"); });
                     if (progress != null) progress(56, "解壓縮 ONNX Runtime…");
                     string extractDir = Path.Combine(OcrDir, "ort-extract");
-                    ExtractZipTo(zip, extractDir);
+                    step = "解壓 ONNX Runtime"; AppLog.Info("paddle-step " + step); ExtractZipTo(zip, extractDir);
                     string found = FindFile(extractDir, "onnxruntime.dll");
                     if (found == null) throw new InvalidOperationException("ONNX Runtime 解壓後找不到 onnxruntime.dll。");
                     MovePart(found, NativeDll + ".part2");
@@ -2365,10 +2371,10 @@ namespace AITranslator
                     try { File.Delete(zip); } catch { }
                     // 2) managed dll（nupkg 為 zip，取 lib 內 dll）
                     string nupkg = Path.Combine(OcrDir, "ort-managed.nupkg.part");
-                    DownloadFile(OrtManagedUrl, nupkg, delegate(int pct)
+                    step = "下載 ONNX Runtime managed"; AppLog.Info("paddle-step " + step); DownloadFile(OrtManagedUrl, nupkg, delegate(int pct)
                     { if (progress != null) progress(57 + pct * 3 / 100, tag + "ONNX Runtime managed " + pct + "%…"); });
                     string mDir = Path.Combine(OcrDir, "ort-managed-extract");
-                    ExtractZipTo(nupkg, mDir);
+                    step = "解壓 ONNX Runtime managed"; AppLog.Info("paddle-step " + step); ExtractZipTo(nupkg, mDir);
                     string mFound = FindFile(mDir, "Microsoft.ML.OnnxRuntime.dll");
                     if (mFound == null) throw new InvalidOperationException("managed 套件內找不到 Microsoft.ML.OnnxRuntime.dll。");
                     MovePart(mFound, ManagedDll + ".part2");
@@ -2376,11 +2382,11 @@ namespace AITranslator
                     try { Directory.Delete(mDir, true); } catch { }
                     try { File.Delete(nupkg); } catch { }
                     // 3) det/rec/dict（.part 成功才覆蓋，失敗保留原檔）
-                    DownloadFile(DetUrl, DetModel + ".part", delegate(int pct)
+                    step = "下載 det 模型"; AppLog.Info("paddle-step " + step); DownloadFile(DetUrl, DetModel + ".part", delegate(int pct)
                     { if (progress != null) progress(60 + pct * 10 / 100, tag + "PP-OCRv5 det 模型 " + pct + "%…"); });
-                    DownloadFile(RecUrl, RecModel + ".part", delegate(int pct)
+                    step = "下載 rec 模型"; AppLog.Info("paddle-step " + step); DownloadFile(RecUrl, RecModel + ".part", delegate(int pct)
                     { if (progress != null) progress(70 + pct * 25 / 100, tag + "PP-OCRv5 rec 模型 " + pct + "%…"); });
-                    DownloadFile(DictUrl, DictFile + ".part", delegate(int pct)
+                    step = "下載字典"; AppLog.Info("paddle-step " + step); DownloadFile(DictUrl, DictFile + ".part", delegate(int pct)
                     { if (progress != null) progress(95 + pct * 5 / 100, tag + "字典 " + pct + "%…"); });
                     foreach (string f in new string[] { DetModel, RecModel, DictFile })
                         if (new FileInfo(f + ".part").Length == 0)
@@ -2394,8 +2400,8 @@ namespace AITranslator
                 }
                 catch (Exception ex)
                 {
-                    AppLog.Error("program", "PaddleOCR 下載失敗", ex);
-                    if (done != null) done(false, "PaddleOCR 下載失敗：" + ex.Message
+                    AppLog.Error("program", "PaddleOCR 下載失敗 step=" + step, ex);
+                    if (done != null) done(false, "PaddleOCR 下載失敗（步驟：" + step + "）：" + ex.Message
                         + "（請確認網路後重試；檔案放在 " + OcrDir + "）");
                 }
             });
@@ -2414,29 +2420,36 @@ namespace AITranslator
 
         private static void ExtractZipTo(string zipPath, string destDir)
         {
+            // v3.6.54：改用 .NET ZipArchive 解壓，不再用 Shell COM
+            // （Shell 對 .part 副檔名不認 zip，NameSpace/CopyHere 回
+            // COM E_FAIL 0x80004005，為 v3.6.53 下載失敗主因）。
             Directory.CreateDirectory(destDir);
-            Type shellType = Type.GetTypeFromProgID("Shell.Application");
-            if (shellType == null) throw new InvalidOperationException("無法使用系統解壓縮。");
-            object shell = Activator.CreateInstance(shellType);
-            object zipFolder = shellType.InvokeMember("NameSpace",
-                BindingFlags.InvokeMethod, null, shell, new object[] { zipPath });
-            object destFolder = shellType.InvokeMember("NameSpace",
-                BindingFlags.InvokeMethod, null, shell, new object[] { destDir });
-            object items = zipFolder.GetType().InvokeMember("Items",
-                BindingFlags.InvokeMethod, null, zipFolder, null);
-            destFolder.GetType().InvokeMember("CopyHere",
-                BindingFlags.InvokeMethod, null, destFolder, new object[] { items, 4 | 16 | 1024 });
-            for (int i = 0; i < 240; i++)
+            long zipSize = File.Exists(zipPath) ? new FileInfo(zipPath).Length : 0;
+            AppLog.Info("paddle-extract start file=" + Path.GetFileName(zipPath)
+                + " size=" + zipSize + " dest=" + destDir);
+            if (zipSize == 0)
+                throw new InvalidOperationException("解壓步驟失敗：壓縮檔為空（"
+                    + Path.GetFileName(zipPath) + "），請重新下載。");
+            int count = 0; long total = 0;
+            using (FileStream fs = new FileStream(zipPath, FileMode.Open, FileAccess.Read))
+            using (ZipArchive archive = new ZipArchive(fs, ZipArchiveMode.Read))
             {
-                Thread.Sleep(500);
-                try
+                foreach (ZipArchiveEntry entry in archive.Entries)
                 {
-                    if (Directory.GetFiles(destDir, "*", SearchOption.AllDirectories).Length > 0
-                        && FindFile(destDir, "onnxruntime.dll") != null) return;
-                    if (FindFile(destDir, "Microsoft.ML.OnnxRuntime.dll") != null) return;
+                    if (string.IsNullOrEmpty(entry.Name)) continue;
+                    string dest = Path.GetFullPath(Path.Combine(destDir, entry.FullName));
+                    if (!dest.StartsWith(Path.GetFullPath(destDir), StringComparison.OrdinalIgnoreCase))
+                        continue; // 防路徑穿越
+                    Directory.CreateDirectory(Path.GetDirectoryName(dest));
+                    using (Stream input = entry.Open())
+                    using (FileStream output = new FileStream(dest, FileMode.Create, FileAccess.Write))
+                        input.CopyTo(output);
+                    count++; total += entry.Length;
                 }
-                catch { }
             }
+            AppLog.Info("paddle-extract done files=" + count + " bytes=" + total);
+            if (count == 0)
+                throw new InvalidOperationException("解壓步驟失敗：壓縮檔內無檔案，請重新下載。");
         }
 
         private static void MovePart(string part, string dest)
@@ -2460,22 +2473,44 @@ namespace AITranslator
 
         private static void DownloadFile(string url, string dest, Action<int> progress)
         {
-            ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
-            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
-            req.UserAgent = "AI-translator/3.6.53"; req.Timeout = 120000;
-            using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
-            using (Stream input = resp.GetResponseStream())
-            using (FileStream output = new FileStream(dest, FileMode.Create, FileAccess.Write))
+            Exception last = null;
+            for (int attempt = 1; attempt <= 3; attempt++)
             {
-                long total = resp.ContentLength, read = 0;
-                byte[] buffer = new byte[65536]; int n;
-                while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
+                try
                 {
-                    output.Write(buffer, 0, n); read += n;
-                    if (progress != null && total > 0)
-                        progress((int)Math.Min(100, read * 100 / total));
+                    ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                    HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                    req.UserAgent = "AI-translator/3.6.54"; req.Timeout = 120000;
+                    req.ReadWriteTimeout = 120000;
+                    using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                    using (Stream input = resp.GetResponseStream())
+                    using (FileStream output = new FileStream(dest, FileMode.Create, FileAccess.Write))
+                    {
+                        long total = resp.ContentLength, read = 0;
+                        byte[] buffer = new byte[65536]; int n;
+                        while ((n = input.Read(buffer, 0, buffer.Length)) > 0)
+                        {
+                            output.Write(buffer, 0, n); read += n;
+                            if (progress != null && total > 0)
+                                progress((int)Math.Min(100, read * 100 / total));
+                        }
+                        AppLog.Info("paddle-download file=" + Path.GetFileName(dest)
+                            + " size=" + read + " expected=" + total + " attempt=" + attempt);
+                        if (read == 0) throw new IOException("下載內容為空");
+                        if (total > 0 && read != total)
+                            throw new IOException("下載不完整（" + read + "/" + total + " bytes）");
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    last = ex;
+                    AppLog.Error("program", "PaddleOCR 下載重試 attempt=" + attempt
+                        + " file=" + Path.GetFileName(dest), ex);
+                    if (attempt < 3) Thread.Sleep(2000 * attempt);
                 }
             }
+            throw new InvalidOperationException("下載失敗（重試 3 次）：" + last.Message, last);
         }
 
         // ---------- 推論（反射 ONNX Runtime managed） ----------
