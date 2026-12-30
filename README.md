@@ -244,7 +244,20 @@ Windows 剪貼簿即時翻譯工具：**複製純文字就自動翻譯**（**框
 ## 授權
 本專案以 MIT License 授權，詳見 [LICENSE](LICENSE)。
 
-## 程式碼簽章（SignPath 申請準備）
-本專案準備申請 SignPath Foundation 免費開源程式碼簽章，簽章後下載執行不需解除封鎖。申請需公開 repo、OSI 授權（MIT）、GitHub Actions 自動化建置與維護者身分驗證，申請表由維護者本人填寫。
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+本專案申請 SignPath Foundation 免費開源程式碼簽章；簽章版本由 GitHub Actions（`.github/workflows/build.yml`）在 GitHub-hosted Windows runner 上自本 repo 原始碼建置，每次發佈簽章均經維護者人工核准。
+
+Team roles:
+
+- Authors (committers): [@rickliu1974](https://github.com/rickliu1974)
+- Reviewers: [@rickliu1974](https://github.com/rickliu1974) — 非 committer 的 pull request 均經維護者審查後才合併。
+- Approvers: [@rickliu1974](https://github.com/rickliu1974) — 每次簽章請求均由維護者人工核准。
+
+Privacy policy: This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. 例外為使用者啟用翻譯功能時，複製／框選的文字會送至使用者選定的翻譯引擎（MyMemory、Gemini API 或使用者自架的 LibreTranslate）以取得譯文；語音朗讀預設在本機合成。程式不收集分析資料、不含廣告或追蹤。
+
+System changes and uninstallation: 本程式為免安裝單檔 exe；設定存於同目錄 `AI-translator.ini`（不可寫時改存 AppData）。使用者可在設定中啟用「開機自動啟動」（寫入 HKCU Run 登錄值）與下載 Piper 語音包／PaddleOCR 模型至同目錄 `voices/`、`ocr/`。移除方式：關閉程式、取消開機自動啟動後，刪除程式目錄即可完整移除。
 
 - PaddleOCR 下載修復（v3.6.54）：解壓改 .NET ZipArchive，不再用 Shell COM（.part 副檔名不認 zip 回 E_FAIL 為失敗主因）；下載逐步 log（paddle-step/paddle-download/paddle-extract 含檔案大小）、失敗中文說明步驟、每檔重試 3 次並驗證完整大小，.part 覆蓋邏輯維持。
