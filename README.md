@@ -240,3 +240,9 @@ Windows 剪貼簿即時翻譯工具：**複製純文字就自動翻譯**（**框
 - 前景帶回與 OCR 修復（v3.6.51）：前景不一致不再跳過 Ctrl+C，先把框選視窗帶到前景再送；OCR 以 AsTask 等待結果，修 status=-2。
 - 框選 UIA 策略強化（v3.6.52）：借鑑 franklai-rise/InstantTranslate（MIT License，Copyright (c) 2026 Frank Lai）Edge UIA 取詞作法概念、自行實作未複製程式碼。焦點元素先驗證屬框選視窗才讀（同 PID 或根視窗相同，PDF renderer 不同 PID 以根視窗歸屬判定）、祖先深度 12→32、密碼欄位跳過、失效節點不中斷後續路徑；深搜改可見文件優先有界搜尋（IsOffscreen 過濾＋CacheRequest 只快取幾何/型別/密碼旗標、上限 256 節點、含框選點節點優先，離屏 PDF 頁不耗盡預算）；Edge 讀不到時以 SPI_SETSCREENREADER 100ms 短脈衝喚醒休眠無障礙樹後以全新節點重讀（原本螢幕閱讀器已開啟則不動、結束還原；按視窗限頻一般 15 秒、失敗恢復冷卻 250ms）；每次 UIA 嘗試專屬背景執行緒執行、逾時 800ms 以 CoCancelCall 取消底層 COM 讀取不阻塞後續策略，同時最多 2 個實體讀取、同目標程序單飛；同視窗深搜空結果 1 秒內不重複遍歷。五策略順序（Ctrl+C 優先→UIA→原生→WM_COPY→OCR）與 log 格式不變，log 只記長度/diag（新增 edge-activate/visibleDocNodes/uia-timeout/uia-busy/deep-throttled/focusSkip 等 diag）不記內容。
 - PaddleOCR 升級與 Muse 框選強化（v3.6.53）：OCR 引擎可選 Windows 內建（預設）/PaddleOCR（INI `[Ocr] Engine`，設定頁「OCR 辨識」區塊下拉＋下載按鈕＋進度）。PaddleOCR 為 PP-OCRv5 mobile（det 約4.8MB＋rec 約16.5MB＋字典，中英日，PaddlePaddle/RapidAI Apache-2.0）＋ONNX Runtime 1.20.1（Microsoft MIT，原生 zip 約65MB 解壓只保留 dll），下載至程式同目錄 `ocr/`（同 Piper 作法：已存在覆蓋重下、.part 暫存成功才覆蓋、啟動背景檢查模型更新只提示不自動下載）；推論反射載入 managed dll 維持單檔 exe，截圖只在記憶體、log 只記長度，模型未下載/辨識失敗退回 Windows OCR 並寫 ERROR [program] log。Muse.Root 等 WebView 程式框選：放開先截圖、Ctrl+C 分段輪詢快速嘗試，失敗跳過 UIA 深搜/原生/WM_COPY 直達截圖 OCR；一般程式維持五策略順序。Linux 無法實測 Windows GUI/ONNX 推論，需實機驗證下載與辨識（log diag engine=paddle/detBoxes/lines）。
+
+## 授權
+本專案以 MIT License 授權，詳見 [LICENSE](LICENSE)。
+
+## 程式碼簽章（SignPath 申請準備）
+本專案準備申請 SignPath Foundation 免費開源程式碼簽章，簽章後下載執行不需解除封鎖。申請需公開 repo、OSI 授權（MIT）、GitHub Actions 自動化建置與維護者身分驗證，申請表由維護者本人填寫。
