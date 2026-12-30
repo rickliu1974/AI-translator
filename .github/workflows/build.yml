@@ -1,0 +1,48 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build AI-translator.exe
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          $fx  = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
+          $wpf = Join-Path $fx 'WPF'
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $refs = @(
+            'System.dll','System.Core.dll','System.Drawing.dll',
+            'System.Windows.Forms.dll','System.Speech.dll',
+            'System.Web.Extensions.dll','System.IO.Compression.dll',
+            'System.IO.Compression.FileSystem.dll','System.Security.dll',
+            'System.Net.Http.dll','System.Xml.dll','System.Data.dll'
+          ) | ForEach-Object { "/reference:$(Join-Path $fx $_)" }
+          $refs += @('UIAutomationClient.dll','UIAutomationTypes.dll','WindowsBase.dll','PresentationCore.dll') |
+            ForEach-Object { "/reference:$(Join-Path $wpf $_)" }
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ `
+            /out:dist\AI-translator.exe `
+            /win32manifest:app.manifest `
+            $refs AI-translator.cs
+          if ($LASTEXITCODE -ne 0) { throw "csc failed with exit code $LASTEXITCODE" }
+          Get-Item dist\AI-translator.exe | Format-List Name,Length,LastWriteTime
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-translator
+          path: dist/AI-translator.exe
+          if-no-files-found: error
